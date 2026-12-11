@@ -1,0 +1,58 @@
+name: nightly-audit
+description: Scheduled visual QA capture that scrapes page DOM and links while rendering desktop and mobile PNG screenshots in parallel.
+inputs:
+  type: object
+  required: [url]
+  properties:
+    url:
+      type: string
+      default: "https://demo.b3os.io/"
+      description: Target web application URL to audit
+triggers:
+  - type: cron
+    id: nightly_0600_utc
+    cron: "0 0 6 * * *"
+    tz: UTC
+    catch_up: skip
+    overlap: skip
+    with:
+      url: "https://demo.b3os.io/"
+steps:
+  - id: scrape_dom
+    name: Scrape page DOM, Markdown, and links
+    uses: vision/scrape@1
+    with:
+      url: "${{ inputs.url }}"
+      formats:
+        - markdown
+        - html
+        - links
+      only_main_content: false
+  - id: desktop_shot
+    name: Capture desktop PNG screenshot
+    uses: render/screenshot@1
+    needs: []
+    with:
+      url: "${{ inputs.url }}"
+      viewport:
+        width: 1440
+        height: 900
+      format: png
+  - id: mobile_shot
+    name: Capture mobile PNG screenshot
+    uses: render/screenshot@1
+    needs: []
+    with:
+      url: "${{ inputs.url }}"
+      viewport:
+        width: 390
+        height: 844
+      format: png
+output:
+  url: "${{ inputs.url }}"
+  final_url: "${{ has(steps.scrape_dom.outputs.final_url) ? steps.scrape_dom.outputs.final_url : inputs.url }}"
+  status_code: "${{ has(steps.scrape_dom.outputs.status_code) ? steps.scrape_dom.outputs.status_code : 0 }}"
+  title: "${{ has(steps.scrape_dom.outputs.metadata) && has(steps.scrape_dom.outputs.metadata.title) ? steps.scrape_dom.outputs.metadata.title : '' }}"
+  links_count: "${{ has(steps.scrape_dom.outputs.links) ? size(steps.scrape_dom.outputs.links) : 0 }}"
+  desktop_screenshot_url: "${{ steps.desktop_shot.outputs.artifacts[0].url }}"
+  mobile_screenshot_url: "${{ steps.mobile_shot.outputs.artifacts[0].url }}"

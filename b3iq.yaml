@@ -1,0 +1,94 @@
+version: 1
+name: b3-visual-qa
+description: Autonomous browser QA, accessibility/DOM auditing, desktop and mobile screenshots, playable MP4 bug repro clips, and nightly regression tracking on B3IQ with zero external API keys.
+
+infer:
+  models:
+    - id: b3iq/default
+      kind: chat
+      needs: [json_schema]
+
+routines:
+  - file: routines/nightly-audit.yaml
+
+volumes:
+  audits:
+    size_gib: 2
+    description: SQLite audit history, screenshots metadata, and regression diffs
+
+services:
+  - name: qa
+    description: Visual QA Cinematographer web UI and autonomous multi-stage audit pipeline
+    build:
+      template: base
+      lockfiles: [requirements.txt]
+      install: python3 -m venv .venv && .venv/bin/pip install --no-cache-dir --prefer-binary -r requirements.txt
+      egress:
+        mode: allowlist
+        allow:
+          - pypi.org
+          - files.pythonhosted.org
+      timeout_s: 900
+    command:
+      - .venv/bin/uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "1"
+    mounts:
+      - volume: audits
+        path: /data
+    env:
+      DATA_DIR: /data
+      B3IQ_MODEL: b3iq/default
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - port: 8000
+        access: public
+    readiness:
+      http:
+        port: 8000
+        path: /healthz
+      timeout_s: 120
+    vcpu: 2
+    memory_mib: 2048
+    uses:
+      - model/b3iq/default
+      - vision
+      - browser
+      - render
+      - routine/nightly-audit
+    grant:
+      spend_cap_usd: 25
+    egress:
+      mode: deny
+    restart: on-failure
+    drain_s: 30
+
+evals:
+  - name: audit-schema
+    description: Validates deterministic DOM/a11y auditing, regression diffing, and Visual QA report schema
+    service: qa
+    cases: evals/cases.jsonl
+    call:
+      port: 8000
+      method: POST
+      path: /api/eval
+    scorers:
+      - name: schema-valid
+        json_schema: evals/report.schema.json
+      - name: expected-rule-detected
+        field: $.detected_rule_ids
+        contains: "$.expected.rule_id"
+      - name: report-quality
+        judge: evals/rubric.md
+        pass: 0.7
+    pull_requests:
+      sample: 5
+    gate:
+      pass_rate_drop_max: 0.05
+      min_failed_cases: 1
+      block: false

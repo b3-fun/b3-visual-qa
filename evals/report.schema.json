@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "url",
+    "score",
+    "grade",
+    "summary",
+    "findings",
+    "detected_rule_ids",
+    "counts",
+    "regression_diff",
+    "issue_markdown"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "url": {
+      "type": "string",
+      "minLength": 1
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "grade": {
+      "type": "string",
+      "enum": ["A", "B", "C", "D", "F"]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 10
+    },
+    "detected_rule_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "counts": {
+      "type": "object",
+      "required": ["Blocker", "Major", "Minor", "Pass"],
+      "properties": {
+        "Blocker": { "type": "integer", "minimum": 0 },
+        "Major": { "type": "integer", "minimum": 0 },
+        "Minor": { "type": "integer", "minimum": 0 },
+        "Pass": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rule_id", "severity", "category", "title", "detail", "fix", "source"],
+        "properties": {
+          "rule_id": { "type": "string", "minLength": 1 },
+          "severity": {
+            "type": "string",
+            "enum": ["Blocker", "Major", "Minor", "Pass"]
+          },
+          "category": { "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "detail": { "type": "string", "minLength": 1 },
+          "fix": { "type": "string", "minLength": 1 },
+          "source": {
+            "type": "string",
+            "enum": ["static", "render", "ai"]
+          },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "regression_diff": {
+      "type": "object",
+      "required": ["has_previous", "trend", "score_delta", "new_findings", "resolved_findings"],
+      "properties": {
+        "has_previous": { "type": "boolean" },
+        "trend": {
+          "type": "string",
+          "enum": ["baseline", "improved", "regressed", "unchanged"]
+        },
+        "score_delta": { "type": "integer" },
+        "new_findings": { "type": "array" },
+        "resolved_findings": { "type": "array" }
+      }
+    },
+    "issue_markdown": {
+      "type": "string",
+      "minLength": 20
+    }
+  }
+}

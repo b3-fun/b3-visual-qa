@@ -1,0 +1,665 @@
+"""Unit and HTTP integration tests for b3-visual-qa."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.analyzer import analyze_page, compute_regression_diff, render_issue_markdown
+from app.config import Settings
+from app.main import create_app
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+# ---------------------------------------------------------------------------
+# Local Mock B3IQ Platform HTTP Server (real TCP/HTTP wire testing)
+# ---------------------------------------------------------------------------
+
+
+class MockB3IQState:
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.scrape_html: str = (
+            "<!doctype html><html><head><title>Staging</title></head>"
+            "<body><main><h1>Dashboard</h1><h3>Metrics</h3>"
+            '<img src="/chart.png"><button></button>'
+            '<a href="#missing-id">Jump</a>'
+            '<div style="width: 1200px;">Wide panel</div>'
+            "</main></body></html>"
+        )
+        self.scrape_status: int = 200
+        self.scrape_http_error: int | None = None
+        self.infer_http_error: int | None = None
+        self.video_poll_count: int = 0
+        self.video_should_fail: bool = False
+        self.screenshot_warnings: list[dict[str, Any]] = []
+
+
+class _MockB3IQServer:
+    def __init__(self) -> None:
+        self.state = MockB3IQState()
+        state = self.state
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def _read_json(self) -> dict[str, Any]:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length) if length > 0 else b"{}"
+                return json.loads(raw.decode("utf-8"))
+
+            def _send(self, code: int, payload: dict[str, Any]) -> None:
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self) -> None:  # noqa: N802
+                path = self.path.split("?", 1)[0]
+                body = self._read_json()
+                state.requests.append({"method": "POST", "path": path, "body": body})
+
+                if path == "/v1/vision/scrape":
+                    if state.scrape_http_error:
+                        self._send(
+                            state.scrape_http_error,
+                            {"error": {"code": "scrape_failed", "message": "Upstream target refused connection"}},
+                        )
+                        return
+                    self._send(
+                        200,
+                        {
+                            "object": "scrape",
+                            "url": body["url"],
+                            "final_url": body["url"],
+                            "status_code": state.scrape_status,
+                            "tier": "browser",
+                            "cache": {"state": "miss", "age_s": 0},
+                            "markdown": "# Dashboard\n\nStaging metrics overview.",
+                            "html": state.scrape_html,
+                            "links": [f"{body['url'].rstrip('/')}/#missing-id"],
+                            "metadata": {"title": "Staging"},
+                            "page_state": {"state": "ok"},
+                            "warnings": [],
+                        },
+                    )
+                    return
+
+                if path == "/v1/render/screenshots":
+                    vp = body.get("viewport") or {"width": 1440, "height": 900}
+                    w, h = vp.get("width", 1440), vp.get("height", 900)
+                    label = "mobile" if w <= 480 else "desktop"
+                    self._send(
+                        200,
+                        {
+                            "id": f"shot_{label}_01",
+                            "status_code": 200,
+                            "final_url": body["url"],
+                            "page_state": {"state": "ok"},
+                            "warnings": state.screenshot_warnings,
+                            "artifacts": [
+                                {
+                                    "id": f"art_{label}_01",
+                                    "format": body.get("format", "png"),
+                                    "width": w,
+                                    "height": h,
+                                    "bytes": 48200,
+                                    "url": f"https://usercontent.b3iq.app/a/art_{label}_01/{label}.png",
+                                }
+                            ],
+                        },
+                    )
+                    return
+
+                if path == "/v1/render/videos":
+                    state.video_poll_count = 0
+                    self._send(
+                        202,
+                        {
+                            "id": "vid_repro_01",
+                            "status": "queued",
+                            "queue_position": 1,
+                            "goal": {"text": body.get("goal", ""), "beats": []},
+                        },
+                    )
+                    return
+
+                if path == "/v1/infer/chat/completions":
+                    if state.infer_http_error:
+                        self._send(
+                            state.infer_http_error,
+                            {"error": {"code": "model_overloaded", "message": "Inference worker busy"}},
+                        )
+                        return
+                    review = {
+                        "summary": "Staging dashboard has missing viewport meta and an unnamed button blocking mobile release.",
+                        "design_notes": "Tighten mobile container breakpoints and add accessible labels on icon controls.",
+                        "score_adjustment": -2,
+                        "ai_findings": [
+                            {
+                                "severity": "Minor",
+                                "category": "Design Review",
+                                "title": "Primary CTA contrast border could be crisper",
+                                "detail": "The primary action button sits close to the fixed-width table container.",
+                                "fix": "Add 16px vertical spacing and a subtle 1px border ring around the CTA.",
+                            }
+                        ],
+                    }
+                    self._send(
+                        200,
+                        {
+                            "id": "chatcmpl_test_01",
+                            "model": body.get("model", "b3iq/default"),
+                            "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(review)}}],
+                            "usage": {"prompt_tokens": 412, "completion_tokens": 118},
+                        },
+                    )
+                    return
+
+                if path == "/v1/routines/nightly-audit/runs":
+                    url = (body.get("input") or {}).get("url", "")
+                    self._send(
+                        200,
+                        {
+                            "id": "run_nightly_01",
+                            "status": "succeeded",
+                            "result": {
+                                "url": url,
+                                "final_url": url,
+                                "status_code": 200,
+                                "title": "Staging",
+                                "links_count": 1,
+                                "desktop_screenshot_url": "https://usercontent.b3iq.app/a/art_d/desktop.png",
+                                "mobile_screenshot_url": "https://usercontent.b3iq.app/a/art_m/mobile.png",
+                            },
+                            "steps": [
+                                {"id": "scrape_dom", "status": "succeeded", "duration_ms": 140},
+                                {"id": "desktop_shot", "status": "succeeded", "duration_ms": 180},
+                                {"id": "mobile_shot", "status": "succeeded", "duration_ms": 195},
+                            ],
+                        },
+                    )
+                    return
+
+                self._send(404, {"error": {"code": "not_found", "message": f"Unknown mock path {path}"}})
+
+            def do_GET(self) -> None:  # noqa: N802
+                path = self.path.split("?", 1)[0]
+                state.requests.append({"method": "GET", "path": path})
+                if path == "/v1/render/videos/vid_repro_01":
+                    state.video_poll_count += 1
+                    if state.video_should_fail:
+                        self._send(
+                            200,
+                            {
+                                "id": "vid_repro_01",
+                                "status": "failed",
+                                "error": {"code": "goal_unplanned", "reason": "no_controls"},
+                            },
+                        )
+                        return
+                    if state.video_poll_count == 1:
+                        self._send(
+                            200,
+                            {
+                                "id": "vid_repro_01",
+                                "status": "running",
+                                "phase": "capture",
+                                "goal": {
+                                    "beats": [{"title": "Nav", "say": "Inspect top navigation and dashboard metrics."}]
+                                },
+                            },
+                        )
+                        return
+                    self._send(
+                        200,
+                        {
+                            "id": "vid_repro_01",
+                            "status": "succeeded",
+                            "phase": "done",
+                            "goal": {
+                                "beats": [
+                                    {"title": "Hero", "say": "Inspect primary navigation and heading hierarchy."},
+                                    {"title": "Overflow", "say": "Verify wide panel responsiveness on mobile."},
+                                ]
+                            },
+                            "result": {
+                                "duration_s": 8.4,
+                                "artifacts": [
+                                    {
+                                        "kind": "mp4",
+                                        "url": "https://usercontent.b3iq.app/a/art_vid/repro.mp4",
+                                    },
+                                    {
+                                        "kind": "poster",
+                                        "url": "https://usercontent.b3iq.app/a/art_vid/poster.webp",
+                                    },
+                                    {
+                                        "kind": "vtt",
+                                        "url": "https://usercontent.b3iq.app/a/art_vid/captions.vtt",
+                                    },
+                                ],
+                            },
+                        },
+                    )
+                    return
+                self._send(404, {"error": {"code": "not_found", "message": path}})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture(scope="module")
+def mock_b3iq() -> _MockB3IQServer:
+    srv = _MockB3IQServer()
+    yield srv
+    srv.close()
+
+
+@pytest.fixture()
+def test_client(tmp_path: Path, mock_b3iq: _MockB3IQServer) -> TestClient:
+    mock_b3iq.state.reset()
+    settings = Settings(
+        b3iq_api_url=mock_b3iq.base_url,
+        b3iq_api_key="",
+        b3iq_model="b3iq/default",
+        data_dir=tmp_path / "data",
+        demo_mode=False,
+        http_timeout_s=15.0,
+        video_poll_interval_s=0.02,
+        video_poll_timeout_s=10.0,
+        drain_s=5.0,
+    )
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        yield client
+
+
+def _wait_for_audit(client: TestClient, audit_id: str, timeout_s: float = 5.0) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        resp = client.get(f"/api/audits/{audit_id}")
+        assert resp.status_code == 200
+        data = resp.json()
+        if data["status"] in {"completed", "failed"}:
+            return data
+        time.sleep(0.03)
+    raise AssertionError(f"Audit {audit_id} did not finish within {timeout_s}s")
+
+
+# ---------------------------------------------------------------------------
+# 1. Deterministic Static DOM / A11y / Contrast / Runtime Analyzer Tests
+# ---------------------------------------------------------------------------
+
+
+def test_deterministic_analyzer_catches_all_core_defects() -> None:
+    broken_html = """<!doctype html>
+    <html>
+    <head></head>
+    <body>
+      <h1>Main</h1>
+      <h3>Skipped Level</h3>
+      <img src="/logo.png">
+      <img src="">
+      <button></button>
+      <a href="/pricing"></a>
+      <a href="#does-not-exist">Broken Jump</a>
+      <a href="javascript:void(0)">Dead Link</a>
+      <form><input type="email" placeholder="Email"></form>
+      <div style="width: 1100px; color: #cccccc; background-color: #ffffff;">Low contrast wide box</div>
+      <p>Application error: a client-side exception has occurred</p>
+    </body>
+    </html>"""
+
+    res = analyze_page(url="https://broken.example.test/", html=broken_html, http_status=200)
+    rule_ids = set(res["detected_rule_ids"])
+
+    expected = {
+        "missing-title",
+        "missing-lang",
+        "missing-viewport",
+        "missing-meta-description",
+        "heading-hierarchy-jump",
+        "img-missing-alt",
+        "broken-image-src",
+        "empty-button",
+        "empty-link",
+        "broken-internal-anchor",
+        "dead-href-placeholder",
+        "form-input-missing-label",
+        "missing-main-landmark",
+        "layout-overflow-risk",
+        "inline-low-contrast",
+        "raw-error-string",
+    }
+    assert expected.issubset(rule_ids)
+    assert res["counts"]["Blocker"] >= 3
+    assert res["score"] < 40
+    assert res["grade"] == "F"
+
+
+def test_deterministic_analyzer_scores_clean_accessible_page_100() -> None:
+    clean_html = """<!doctype html>
+    <html lang="en">
+    <head>
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <meta name="description" content="Clean accessible page">
+      <title>Billing Overview</title>
+    </head>
+    <body>
+      <header><nav><a href="#plans">Plans</a></nav></header>
+      <main id="plans">
+        <h1>Billing Overview</h1>
+        <h2>Current Subscription</h2>
+        <img src="/diagram.png" alt="Usage breakdown diagram">
+        <img src="/decor.svg" alt="">
+        <form>
+          <label for="seats">Team seats</label>
+          <input id="seats" type="number" value="10">
+          <button type="submit">Save</button>
+        </form>
+      </main>
+    </body>
+    </html>"""
+
+    res = analyze_page(url="https://clean.example.test/", html=clean_html, http_status=200)
+    assert res["score"] == 100
+    assert res["grade"] == "A"
+    assert res["counts"]["Blocker"] == 0
+    assert res["counts"]["Major"] == 0
+    assert res["counts"]["Minor"] == 0
+    assert "pass-a11y-basics" in res["detected_rule_ids"]
+
+
+def test_regression_diff_engine_tracks_new_and_resolved_findings() -> None:
+    prev_findings = [
+        {"rule_id": "missing-viewport", "severity": "Blocker", "category": "Mobile", "title": "No viewport"},
+        {"rule_id": "empty-button", "severity": "Blocker", "category": "A11y", "title": "Empty button"},
+    ]
+    curr_findings = [
+        {"rule_id": "empty-button", "severity": "Blocker", "category": "A11y", "title": "Empty button"},
+        {"rule_id": "missing-lang", "severity": "Minor", "category": "A11y", "title": "No lang"},
+    ]
+    diff = compute_regression_diff(
+        current_score=75,
+        current_findings=curr_findings,
+        previous_audit={"id": "qa_prev01", "score": 56, "findings": prev_findings, "completed_at": "2026-11-01T00:00:00Z"},
+    )
+    assert diff["has_previous"] is True
+    assert diff["score_delta"] == 19
+    assert diff["trend"] == "improved"
+    assert [f["rule_id"] for f in diff["resolved_findings"]] == ["missing-viewport"]
+    assert [f["rule_id"] for f in diff["new_findings"]] == ["missing-lang"]
+    assert diff["persistent_findings_count"] == 1
+    assert curr_findings[0]["regression_status"] == "persisted"
+    assert curr_findings[1]["regression_status"] == "new"
+
+
+# ---------------------------------------------------------------------------
+# 2. End-to-End API, Mocked B3IQ Pipeline, SSE Stream, Regression & Exports
+# ---------------------------------------------------------------------------
+
+
+def test_healthz_and_static_assets_hygiene(test_client: TestClient) -> None:
+    h = test_client.get("/healthz")
+    assert h.status_code == 200
+    assert h.json()["ok"] is True
+    assert h.json()["db"] == "ok"
+    assert "no-cache" in h.headers["cache-control"]
+
+    for path, expected_snippet in [
+        ("/", "./styles.css"),
+        ("/", "./app.js"),
+        ("/styles.css", "--b3-blue"),
+        ("/app.js", "./api/audits"),
+    ]:
+        r = test_client.get(path)
+        assert r.status_code == 200
+        assert "private" in r.headers["cache-control"]
+        assert "no-cache" in r.headers["cache-control"]
+        assert expected_snippet in r.text
+
+
+def test_full_pipeline_sse_video_and_markdown_export(
+    test_client: TestClient,
+    mock_b3iq: _MockB3IQServer,
+) -> None:
+    create = test_client.post(
+        "/api/audits",
+        json={
+            "url": "https://staging.example.test/dashboard",
+            "goal": "Check navigation and dashboard chart overflow",
+            "include_video": True,
+            "stealth": True,
+        },
+    )
+    assert create.status_code == 202
+    created = create.json()
+    audit_id = created["id"]
+    assert created["stream_url"] == f"./api/audits/{audit_id}/stream"
+
+    # Consume live SSE stream until completion
+    sse_events: list[tuple[str, dict[str, Any]]] = []
+    with test_client.stream("GET", f"/api/audits/{audit_id}/stream") as stream_resp:
+        assert stream_resp.status_code == 200
+        assert "text/event-stream" in stream_resp.headers["content-type"]
+        current_event = ""
+        for line in stream_resp.iter_lines():
+            if line.startswith("event: "):
+                current_event = line.removeprefix("event: ").strip()
+            elif line.startswith("data: "):
+                sse_events.append((current_event, json.loads(line.removeprefix("data: "))))
+
+    event_types = [t for t, _ in sse_events]
+    assert "stage_started" in event_types
+    assert "media_ready" in event_types
+    assert "video_progress" in event_types
+    assert "audit_completed" in event_types
+
+    # Verify full persisted audit record
+    audit = _wait_for_audit(test_client, audit_id)
+    assert audit["status"] == "completed"
+    assert audit["http_status"] == 200
+    assert audit["media"]["desktop_screenshot"]["url"].endswith("desktop.png")
+    assert audit["media"]["mobile_screenshot"]["url"].endswith("mobile.png")
+    assert audit["media"]["video"]["status"] == "succeeded"
+    assert audit["media"]["video"]["mp4_url"].endswith("repro.mp4")
+    assert audit["media"]["video"]["vtt_url"].endswith("captions.vtt")
+    assert len(audit["media"]["video"]["planned_beats"]) == 2
+    assert audit["telemetry"]["ai_triage_status"] == "succeeded"
+    assert audit["regression_diff"]["trend"] == "baseline"
+
+    # Verify stealth proxy flag reached /v1/vision/scrape
+    scrape_calls = [r for r in mock_b3iq.state.requests if r["path"] == "/v1/vision/scrape"]
+    assert len(scrape_calls) == 1
+    assert scrape_calls[0]["body"].get("proxy") == "auto"
+
+    # Verify GitHub Issue Markdown export route
+    md_resp = test_client.get(f"/api/audits/{audit_id}/report.md")
+    assert md_resp.status_code == 200
+    assert "text/markdown" in md_resp.headers["content-type"]
+    assert "## Visual QA Report: https://staging.example.test/dashboard" in md_resp.text
+    assert "Watch MP4" in md_resp.text
+    assert "Desktop Screenshot" in md_resp.text
+    assert "| **Blocker** |" in md_resp.text
+
+
+def test_consecutive_audits_produce_sqlite_regression_diff_and_delete(
+    test_client: TestClient,
+    mock_b3iq: _MockB3IQServer,
+) -> None:
+    target = "https://app.example.test/checkout"
+
+    # Run 1: broken page
+    r1 = test_client.post("/api/audits", json={"url": target, "include_video": False})
+    assert r1.status_code == 202
+    a1 = _wait_for_audit(test_client, r1.json()["id"])
+    assert a1["status"] == "completed"
+    assert a1["regression_diff"]["has_previous"] is False
+
+    # Fix the page HTML and run 2 on same URL (with trailing slash to test normalization!)
+    mock_b3iq.state.scrape_html = """<!doctype html>
+    <html lang="en">
+    <head>
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <meta name="description" content="Fixed checkout page">
+      <title>Checkout Fixed</title>
+    </head>
+    <body>
+      <main>
+        <h1>Checkout</h1>
+        <h2>Order Summary</h2>
+        <img src="/card.png" alt="Payment methods">
+        <button type="submit">Pay Now</button>
+      </main>
+    </body>
+    </html>"""
+
+    r2 = test_client.post("/api/audits", json={"url": f"{target}/", "include_video": False})
+    assert r2.status_code == 202
+    a2 = _wait_for_audit(test_client, r2.json()["id"])
+    assert a2["status"] == "completed"
+    assert a2["previous_audit_id"] == a1["id"]
+    assert a2["regression_diff"]["has_previous"] is True
+    assert a2["regression_diff"]["score_delta"] > 0
+    assert a2["regression_diff"]["trend"] == "improved"
+    assert len(a2["regression_diff"]["resolved_findings"]) >= 3
+
+    # History list & filter
+    listing = test_client.get("/api/audits?q=checkout")
+    assert listing.status_code == 200
+    items = listing.json()["items"]
+    assert len(items) == 2
+    assert items[0]["id"] == a2["id"]
+    assert items[0]["regression_trend"] == "improved"
+
+    # Delete first run
+    del_resp = test_client.delete(f"/api/audits/{a1['id']}")
+    assert del_resp.status_code == 200
+    assert del_resp.json()["deleted"] is True
+    assert test_client.get(f"/api/audits/{a1['id']}").status_code == 404
+
+
+def test_honest_upstream_error_reporting(
+    test_client: TestClient,
+    mock_b3iq: _MockB3IQServer,
+) -> None:
+    # 1. Scrape failure fails audit with clear structured error (never fakes data)
+    mock_b3iq.state.scrape_http_error = 502
+    r = test_client.post("/api/audits", json={"url": "https://down.example.test", "include_video": False})
+    assert r.status_code == 202
+    failed = _wait_for_audit(test_client, r.json()["id"])
+    assert failed["status"] == "failed"
+    assert failed["error"]["stage"] == "scrape"
+    assert failed["error"]["status_code"] == 502
+    assert "scrape_failed" in failed["error"]["code"]
+
+    # 2. Inference failure reports honest ai_triage_error while preserving real deterministic findings
+    mock_b3iq.state.reset()
+    mock_b3iq.state.infer_http_error = 503
+    r2 = test_client.post("/api/audits", json={"url": "https://partial.example.test", "include_video": False})
+    partial = _wait_for_audit(test_client, r2.json()["id"])
+    assert partial["status"] == "completed"
+    assert partial["telemetry"]["ai_triage_status"] == "failed"
+    assert partial["telemetry"]["ai_triage_error"]["status_code"] == 503
+    assert len(partial["findings"]) > 0
+
+
+def test_nightly_routine_endpoint(test_client: TestClient) -> None:
+    spec = test_client.get("/api/routines/nightly-audit")
+    assert spec.status_code == 200
+    assert "vision/scrape@1" in spec.json()["definition"]
+    assert "render/screenshot@1" in spec.json()["definition"]
+
+    run = test_client.post("/api/routines/nightly-audit/run", json={"url": "https://demo.b3os.io/"})
+    assert run.status_code == 200
+    payload = run.json()
+    assert payload["ok"] is True
+    assert payload["run"]["status"] == "succeeded"
+    assert payload["run"]["result"]["desktop_screenshot_url"].endswith("desktop.png")
+
+
+def test_eval_endpoint_matches_all_eval_cases(test_client: TestClient) -> None:
+    cases_path = REPO_ROOT / "evals" / "cases.jsonl"
+    schema_path = REPO_ROOT / "evals" / "report.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    required_keys = set(schema["required"])
+
+    lines = [ln.strip() for ln in cases_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(lines) >= 5
+
+    for raw_line in lines:
+        case = json.loads(raw_line)
+        resp = test_client.post("/api/eval", json=case["input"])
+        assert resp.status_code == 200, f"Case {case['id']} failed: {resp.text}"
+        out = resp.json()
+        assert required_keys.issubset(out.keys())
+        assert 0 <= out["score"] <= 100
+        assert out["grade"] in {"A", "B", "C", "D", "F"}
+        expected_rule = case["expected"]["rule_id"]
+        assert expected_rule in out["detected_rule_ids"], f"Case {case['id']} missed {expected_rule}"
+        if "min_blockers" in case["expected"]:
+            assert out["counts"]["Blocker"] >= case["expected"]["min_blockers"]
+
+
+def test_invalid_url_rejected(test_client: TestClient) -> None:
+    resp = test_client.post("/api/audits", json={"url": "javascript:alert(1)"})
+    assert resp.status_code == 422
+
+
+def test_issue_markdown_renders_resolved_section() -> None:
+    md = render_issue_markdown(
+        {
+            "id": "qa_demo01",
+            "url": "https://example.test",
+            "score": 92,
+            "grade": "A",
+            "counts": {"Blocker": 0, "Major": 0, "Minor": 1, "Pass": 4},
+            "summary": "Clean build.",
+            "findings": [
+                {
+                    "rule_id": "missing-lang",
+                    "severity": "Minor",
+                    "category": "Accessibility",
+                    "title": "Missing lang",
+                    "detail": "Add lang",
+                    "fix": "Set lang=en",
+                    "regression_status": "new",
+                }
+            ],
+            "regression_diff": {
+                "has_previous": True,
+                "previous_audit_id": "qa_old",
+                "score_delta": 14,
+                "new_findings": [{"rule_id": "missing-lang"}],
+                "resolved_findings": [{"rule_id": "empty-button", "severity": "Blocker", "title": "Empty button"}],
+            },
+        }
+    )
+    assert "### Resolved Since Previous Audit" in md
+    assert "Empty button" in md
+    assert "*(NEW)*" in md
