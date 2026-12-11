@@ -854,9 +854,9 @@ body {
 
 .review-summary-trigger {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   cursor: pointer;
   list-style: none;
 }
@@ -864,7 +864,7 @@ body {
 
 .review-summary-preview {
   font-size: 12.5px;
-  line-height: 1.42;
+  line-height: 1.4;
   color: var(--app-stext);
   min-width: 0;
   flex: 1;
@@ -878,6 +878,13 @@ body {
 
 .review-more-hint {
   flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--app-pbg);
+  box-shadow: var(--ov-panel-ring);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--app-stext);
 }
 
 .review-summary-box[open] .review-summary-preview {
@@ -956,10 +963,11 @@ body {
 
 /* B3IQ Alerts-Style Hairline Finding Rows */
 .findings-list {
-  max-height: clamp(230px, calc(100dvh - 564px), 360px);
+  max-height: clamp(256px, calc(100dvh - 536px), 380px);
   overflow-y: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
+  padding-bottom: 6px;
 }
 
 .finding-empty {
@@ -980,8 +988,8 @@ body {
 .finding-row-summary {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 9px 6px;
+  gap: 3px;
+  padding: 7px 6px;
   cursor: pointer;
   list-style: none;
   border-radius: 6px;
