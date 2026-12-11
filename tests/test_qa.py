@@ -12,7 +12,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.analyzer import analyze_page, compute_regression_diff, render_issue_markdown
+from app.analyzer import (
+    analyze_page,
+    compute_regression_diff,
+    reconcile_release_readiness_summary,
+    render_issue_markdown,
+)
 from app.config import Settings
 from app.main import create_app
 
@@ -41,6 +46,7 @@ class MockB3IQState:
         self.scrape_status: int = 200
         self.scrape_http_error: int | None = None
         self.infer_http_error: int | None = None
+        self.infer_summary_override: str | None = None
         self.video_poll_count: int = 0
         self.video_should_fail: bool = False
         self.screenshot_warnings: list[dict[str, Any]] = []
@@ -146,7 +152,8 @@ class _MockB3IQServer:
                         )
                         return
                     review = {
-                        "summary": "Staging dashboard has missing viewport meta and an unnamed button blocking mobile release.",
+                        "summary": state.infer_summary_override
+                        or "Staging dashboard has missing viewport meta and an unnamed button blocking mobile release.",
                         "design_notes": "Tighten mobile container breakpoints and add accessible labels on icon controls.",
                         "score_adjustment": -2,
                         "ai_findings": [
@@ -731,3 +738,74 @@ def test_issue_markdown_renders_resolved_section() -> None:
     assert "### Resolved Since Previous Audit" in md
     assert "Empty button" in md
     assert "*(NEW)*" in md
+
+
+def test_reconcile_release_readiness_summary_blocks_contradictions() -> None:
+    # Grade C with 1 blocker must NOT claim visually ready for release
+    fixed = reconcile_release_readiness_summary(
+        summary="The page is visually ready for release with a strong, modern layout. Improve code block contrast.",
+        score=70,
+        grade="C",
+        counts={"Blocker": 1, "Major": 0, "Minor": 5, "Pass": 5},
+    )
+    assert fixed.startswith("Not ready for release yet — 1 release-blocking issue remains")
+    assert "visually ready for release" not in fixed.lower()
+    assert "Improve code block contrast." in fixed
+
+    # Score < 80 without blockers must still reject "ready for release"
+    low_score = reconcile_release_readiness_summary(
+        summary="Looks ship-ready overall.",
+        score=74,
+        grade="C",
+        counts={"Blocker": 0, "Major": 2, "Minor": 2, "Pass": 4},
+    )
+    assert low_score.startswith("Not ready for release yet — Grade C (74/100)")
+
+    # Already accurate negative summary is kept verbatim
+    accurate = "Not ready for release until unnamed buttons are labeled."
+    assert (
+        reconcile_release_readiness_summary(
+            summary=accurate,
+            score=70,
+            grade="C",
+            counts={"Blocker": 1, "Major": 0, "Minor": 2, "Pass": 4},
+        )
+        == accurate
+    )
+
+    # Clean Grade A page with zero blockers can keep positive readiness summary
+    clean = "The page is ready for release with crisp contrast and valid landmarks."
+    assert (
+        reconcile_release_readiness_summary(
+            summary=clean,
+            score=96,
+            grade="A",
+            counts={"Blocker": 0, "Major": 0, "Minor": 1, "Pass": 6},
+        )
+        == clean
+    )
+
+
+def test_pipeline_reconciles_contradictory_llm_readiness_summary(
+    test_client: TestClient,
+    mock_b3iq: _MockB3IQServer,
+) -> None:
+    mock_b3iq.state.infer_summary_override = (
+        "The page is visually ready for release with strong typography. Minor contrast tweaks remain."
+    )
+    r = test_client.post(
+        "/api/audits",
+        json={"url": "https://contradiction.example.test/", "include_video": False},
+    )
+    assert r.status_code == 202
+    audit = _wait_for_audit(test_client, r.json()["id"])
+    assert audit["status"] == "completed"
+    assert audit["counts"]["Blocker"] >= 1
+    assert audit["summary"].startswith("Not ready for release yet")
+    assert "visually ready for release" not in audit["summary"].lower()
+    assert "Minor contrast tweaks remain." in audit["summary"]
+
+    infer_calls = [req for req in mock_b3iq.state.requests if req["path"] == "/v1/infer/chat/completions"]
+    assert len(infer_calls) == 1
+    system_msg = infer_calls[0]["body"]["messages"][0]["content"]
+    assert "NEVER claim the page is 'ready for release'" in system_msg

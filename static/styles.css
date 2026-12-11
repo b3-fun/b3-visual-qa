@@ -278,8 +278,8 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 14px 28px 40px;
-  gap: 14px;
+  padding: 12px 24px 24px;
+  gap: 10px;
   max-width: 1380px;
   width: 100%;
   margin: 0 auto;
@@ -303,8 +303,8 @@ body {
 .audit-page-header {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 2px 0;
+  gap: 8px;
+  padding: 0;
 }
 
 .page-header-row {
@@ -365,7 +365,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 12px;
+  padding: 6px 12px;
   border-radius: 10px;
   background: var(--ov-card);
   box-shadow: var(--ov-panel-ring);
@@ -615,14 +615,18 @@ body {
 .audit-workspace {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
+}
+
+.summary-kpi-strip > * {
+  padding: 11px 16px;
 }
 
 .kpi-cell {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 2px;
   text-align: left;
   font-family: var(--b3-font-sans);
 }
@@ -662,34 +666,63 @@ body {
 /* ── 2-Column Inspector (Left Screenshot Viewer | Right Structured Findings) */
 .inspector-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.98fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.inspector-grid > .b3-card[data-kind="box"] {
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .stage-head {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 8px 10px;
+  min-height: 46px;
+}
+
+.stage-head .b3-seg {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.stage-head .b3-seg > button {
+  min-height: 26px;
+  padding: 0 9px;
+  font-size: 12.5px;
 }
 
 .stage-toolbar-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.stage-toolbar-right .b3-btn[data-size="xs"],
+.findings-head-actions .b3-btn[data-size="xs"] {
+  min-height: 26px;
+  padding: 0 8px;
+  gap: 4px;
+  font-size: 12px;
 }
 
 .media-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  padding: 10px 12px 10px;
 }
 
 .stage-viewport {
   position: relative;
-  min-height: 360px;
+  flex: 1;
+  min-height: 290px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 12px;
   border-radius: 8px;
   background: var(--ov-inset);
   box-shadow: var(--ov-panel-ring);
@@ -721,7 +754,7 @@ body {
 .shot-frame img {
   display: block;
   max-width: 100%;
-  max-height: 480px;
+  max-height: 360px;
   width: auto;
   height: auto;
   border-radius: 8px;
@@ -730,8 +763,8 @@ body {
 }
 
 .shot-frame-mobile img {
-  max-width: 260px;
-  max-height: 500px;
+  max-width: 220px;
+  max-height: 360px;
 }
 
 .video-frame {
@@ -739,13 +772,13 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .video-frame video {
   color-scheme: dark;
   width: 100%;
-  max-height: 440px;
+  max-height: 340px;
   border-radius: 8px;
   background: #18181b;
   color: #f4f4f5;
@@ -779,38 +812,49 @@ body {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 2px 4px 0;
+  padding: 0 2px;
 }
 
 /* ── Right Pane: Structured Clickable Findings List ───────────────────────── */
 .findings-head {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 8px 10px;
+  min-height: 46px;
 }
 
-.findings-head-left,
-.findings-head-actions {
+.findings-head-left {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+.findings-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .findings-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
+  padding: 10px 12px 10px;
 }
 
-/* Compact Collapsible Review Summary (no clipped wall of prose!) */
+/* Compact Collapsible Review Summary (no mid-word truncation!) */
 .review-summary-box {
   border-radius: 8px;
   background: var(--ov-inset);
   box-shadow: var(--ov-panel-ring);
-  padding: 9px 12px;
+  padding: 8px 10px;
 }
 
 .review-summary-trigger {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
   cursor: pointer;
@@ -820,12 +864,16 @@ body {
 
 .review-summary-preview {
   font-size: 12.5px;
+  line-height: 1.42;
   color: var(--app-stext);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   min-width: 0;
   flex: 1;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: break-word;
 }
 
 .review-more-hint {
@@ -888,22 +936,30 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
+}
+
+.findings-filter-bar .b3-seg > button {
+  min-height: 26px;
+  padding: 0 9px;
+  font-size: 12.5px;
 }
 
 .findings-search-input {
   flex: 1 1 100%;
   width: 100%;
-  min-height: 32px;
-  padding: 5px 10px;
+  min-height: 30px;
+  padding: 4px 10px;
   font-size: 12.5px;
 }
 
 /* B3IQ Alerts-Style Hairline Finding Rows */
 .findings-list {
-  max-height: 540px;
+  max-height: clamp(230px, calc(100dvh - 564px), 360px);
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
 
 .finding-empty {
@@ -924,8 +980,8 @@ body {
 .finding-row-summary {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 11px 6px;
+  gap: 4px;
+  padding: 9px 6px;
   cursor: pointer;
   list-style: none;
   border-radius: 6px;
@@ -941,20 +997,19 @@ body {
 
 .finding-row-top {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 7px;
   min-width: 0;
 }
 
 .finding-title {
   flex: 1;
   min-width: 0;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1.38;
   color: var(--app-ptext);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 
 .finding-cat {
@@ -962,6 +1017,7 @@ body {
   color: var(--app-ttext);
   white-space: nowrap;
   flex-shrink: 0;
+  padding-top: 2px;
 }
 
 .finding-rec {
@@ -970,16 +1026,14 @@ body {
   line-height: 1.42;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.finding-disclosure[open] .finding-title {
-  white-space: normal;
-}
-
 .finding-disclosure[open] .finding-rec {
   -webkit-line-clamp: unset;
+  line-clamp: unset;
 }
 
 .finding-expanded-body {
@@ -1173,10 +1227,24 @@ body {
   .inspector-grid,
   .launcher-inputs {
     grid-template-columns: 1fr;
+    align-items: start;
+  }
+  .inspector-grid > .b3-card[data-kind="box"] {
+    grid-template-rows: auto;
+  }
+  .findings-list {
+    max-height: 360px;
   }
   .b3-strip.summary-kpi-strip {
     grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .stage-head,
+  .findings-head {
+    flex-wrap: wrap;
   }
 }
 

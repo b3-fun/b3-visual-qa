@@ -174,6 +174,17 @@
     return `${Math.floor(diffS / 86400)}d ago`;
   }
 
+  function extractSummaryPreview(text) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    // Show the concise lead sentence cleanly without awkward mid-word truncation
+    const match = clean.match(/^(.+?[.!?])(?:\s+|$)/);
+    if (match && match[1].length >= 24 && match[1].length <= 150) {
+      return match[1];
+    }
+    return clean;
+  }
+
   function formatMs(val) {
     if (typeof val !== "number" || !Number.isFinite(val)) return "—";
     if (val >= 1000) return `${(val / 1000).toFixed(1)} s`;
@@ -686,7 +697,7 @@
     // Review summary & regression diff inside compact collapsible header
     const summaryText =
       a.summary || (a.status === "failed" ? "Audit stopped before scoring." : "Analyzing page DOM and visual captures...");
-    el.auditSummary.textContent = summaryText;
+    el.auditSummary.textContent = extractSummaryPreview(summaryText);
     el.auditSummaryFull.textContent = summaryText;
 
     if (a.design_notes) {
@@ -857,7 +868,8 @@
       return true;
     });
 
-    el.findingsVisibleCount.textContent = `${filtered.length} of ${all.length}`;
+    el.findingsVisibleCount.textContent =
+      filtered.length === all.length ? String(all.length) : `${filtered.length}/${all.length}`;
 
     if (!filtered.length) {
       el.findingsList.innerHTML = `<li class="finding-empty">No findings match the current filter.</li>`;
@@ -993,7 +1005,7 @@
       el.copyIssueLabel.textContent = "Copied";
       showToast("GitHub issue Markdown copied to clipboard");
       setTimeout(() => {
-        el.copyIssueLabel.textContent = "Copy issue";
+        el.copyIssueLabel.textContent = "Copy";
       }, 1800);
     } catch {
       showToast("Clipboard blocked — use .md export instead");

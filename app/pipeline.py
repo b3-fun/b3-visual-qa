@@ -12,6 +12,7 @@ from app.analyzer import (
     build_deterministic_summary,
     compute_regression_diff,
     count_by_severity,
+    reconcile_release_readiness_summary,
     score_to_grade,
     sort_findings,
 )
@@ -645,6 +646,13 @@ class AuditPipeline:
                     grade=grade,
                     counts=counts,
                     regression_diff=regression_diff,
+                )
+            else:
+                summary = reconcile_release_readiness_summary(
+                    summary=summary,
+                    score=score,
+                    grade=grade,
+                    counts=counts,
                 )
 
             triage_ms = round((time.perf_counter() - triage_t0) * 1000.0, 1)

@@ -281,6 +281,9 @@ class B3IQClient:
             "DOM metrics, deterministic findings, page content, screenshot (if provided), and prior audit baseline. "
             "NEVER repeat, rephrase, or duplicate any deterministic finding already present in static_result.findings — "
             "only emit genuinely new visual, hierarchy, spacing, contrast, or layout observations visible in the capture. "
+            "Whenever deterministic findings include any Blocker (Blocker > 0) or the score is below 80, "
+            "you MUST NEVER claim the page is 'ready for release', 'visually ready for release', or 'ship-ready' — "
+            "explicitly state that release is blocked or not ready yet until blocking issues are resolved. "
             "Never invent defects not supported by evidence. Avoid marketing hype. Keep fixes specific and code-level."
         )
 
@@ -300,17 +303,19 @@ class B3IQClient:
                 indent=2,
             )
 
+        blockers_count = int((static_result.get("counts") or {}).get("Blocker") or 0)
         user_text = (
             f"Target URL: {url}\n"
             f"QA Walkthrough Goal: {goal}\n"
-            f"Deterministic Baseline Score: {static_result['score']}/100 ({static_result['grade']})\n"
+            f"Deterministic Baseline Score: {static_result['score']}/100 ({static_result['grade']}) · {blockers_count} Blocker(s)\n"
             f"DOM Metrics: {json.dumps(static_result['metrics'])}\n"
             f"Deterministic Findings:\n{json.dumps([f for f in static_result['findings'] if f['severity'] != 'Pass'][:12], indent=2)}\n"
             f"Render Metadata: {json.dumps(render_meta)}\n"
             f"Previous Audit Baseline:\n{prev_block}\n\n"
             f"Page Markdown Excerpt:\n{markdown_excerpt[:3200]}\n\n"
             "Return JSON with:\n"
-            "- summary: 2-3 direct sentences summarizing release readiness and regression changes.\n"
+            "- summary: 1-2 direct, concise sentences summarizing release readiness and regression changes. "
+            "If Blockers > 0 or score < 80, NEVER say 'ready for release' — state clearly that release is blocked until blockers are resolved.\n"
             "- design_notes: 2-3 sentences on visual hierarchy, CTA clarity, mobile ergonomics, and copy/layout polish.\n"
             "- score_adjustment: integer between -15 and +10 adjusting the deterministic baseline for visual/UX quality.\n"
             "- ai_findings: 0 to 4 NEW visual/UX/content findings NOT already covered by the deterministic list."

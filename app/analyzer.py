@@ -945,6 +945,63 @@ def compute_regression_diff(
     }
 
 
+_READY_FOR_RELEASE_RE = re.compile(
+    r"\b(?:(?:visually\s+)?ready\s+(?:for\s+release|to\s+(?:release|ship|deploy|launch))"
+    r"|ship[- ]ready|release[- ]ready|safe\s+to\s+(?:ship|release|deploy))\b",
+    re.IGNORECASE,
+)
+_NEGATION_PREFIX_RE = re.compile(
+    r"\b(?:not|isn't|isnt|aren't|cannot|can't|never|before|until|blocked|far\s+from|unready)\b"
+    r"(?:\s+[a-z']+){0,3}\s*$",
+    re.IGNORECASE,
+)
+
+
+def _claims_ready_for_release(text: str) -> bool:
+    for match in _READY_FOR_RELEASE_RE.finditer(text):
+        prefix = text[max(0, match.start() - 40) : match.start()]
+        if not _NEGATION_PREFIX_RE.search(prefix):
+            return True
+    return False
+
+
+def reconcile_release_readiness_summary(
+    *,
+    summary: str,
+    score: int,
+    grade: str,
+    counts: dict[str, int],
+) -> str:
+    """Prevent AI summaries from claiming a page is release-ready when blockers exist or score < 80."""
+    clean = " ".join((summary or "").split()).strip()
+    blockers = int(counts.get("Blocker") or 0)
+    if not clean or (blockers == 0 and score >= 80):
+        return clean
+    if not _claims_ready_for_release(clean):
+        return clean
+
+    if blockers > 0:
+        issue_word = "issue" if blockers == 1 else "issues"
+        verb = "remains" if blockers == 1 else "remain"
+        lead = (
+            f"Not ready for release yet — {blockers} release-blocking {issue_word} {verb} "
+            f"despite clean visual hierarchy."
+        )
+    else:
+        majors = int(counts.get("Major") or 0)
+        minors = int(counts.get("Minor") or 0)
+        lead = (
+            f"Not ready for release yet — Grade {grade} ({score}/100) with "
+            f"{majors} major and {minors} minor issue(s) to address first."
+        )
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
+    kept = [s for s in sentences if not _claims_ready_for_release(s)]
+    if kept:
+        return f"{lead} {' '.join(kept)}"
+    return lead
+
+
 def build_deterministic_summary(
     *,
     url: str,
@@ -956,6 +1013,19 @@ def build_deterministic_summary(
     issues_total = counts["Blocker"] + counts["Major"] + counts["Minor"]
     if issues_total == 0:
         base = f"Visual QA scored {url} at {score}/100 ({grade}) with zero static accessibility, layout, or runtime blockers."
+    elif counts["Blocker"] > 0:
+        b = counts["Blocker"]
+        issue_word = "issue" if b == 1 else "issues"
+        verb = "remains" if b == 1 else "remain"
+        base = (
+            f"Not ready for release yet — {b} release-blocking {issue_word} {verb} on {url} "
+            f"(Grade {grade}, {score}/100; {counts['Major']} major, {counts['Minor']} minor)."
+        )
+    elif score < 80:
+        base = (
+            f"Not ready for release yet — {url} scored {score}/100 (Grade {grade}) with "
+            f"{counts['Major']} major and {counts['Minor']} minor finding(s)."
+        )
     else:
         base = (
             f"Visual QA scored {url} at {score}/100 ({grade}) with "
