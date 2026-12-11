@@ -804,13 +804,13 @@ body {
   gap: 8px;
 }
 
-/* B3IQ Alerts-Style Hairline Finding Rows (4-5 rows cleanly visible at 1280x800) */
+/* B3IQ Alerts-Style Hairline Finding Rows (cleanly lands between rows at 1280x800, zero mid-row clipping) */
 .findings-list {
-  max-height: clamp(340px, calc(100dvh - 340px), 480px);
+  max-height: clamp(340px, calc(100dvh - 360px), 440px);
   overflow-y: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
-  padding-bottom: 4px;
+  padding-bottom: 0;
 }
 
 .finding-empty {
