@@ -330,7 +330,14 @@ class AuditPipeline:
 
             async def _take_shot(label: str, w: int, h: int) -> tuple[str, dict[str, Any] | None, float, B3IQAPIError | None]:
                 try:
-                    resp, ms = await self.client.capture_screenshot(final_url, width=w, height=h, img_format="png")
+                    resp, ms = await self.client.capture_screenshot(
+                        final_url,
+                        width=w,
+                        height=h,
+                        img_format="png",
+                        wait_until="networkidle",
+                        wait_for_ms=2500,
+                    )
                     return label, resp, ms, None
                 except B3IQAPIError as exc:
                     return label, None, 0.0, exc
@@ -662,7 +669,7 @@ class AuditPipeline:
                 audit_id,
                 event_type="audit_completed",
                 stage="done",
-                message="Audit finished and saved to SQLite history.",
+                message="Visual QA audit complete.",
                 payload={"audit_id": audit_id, "score": score, "grade": grade},
             )
 

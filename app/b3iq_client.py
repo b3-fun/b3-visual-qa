@@ -190,8 +190,8 @@ class B3IQClient:
         height: int = 900,
         img_format: str = "png",
         dpr: int = 1,
-        wait_until: str = "auto",
-        wait_for_ms: int = 300,
+        wait_until: str = "networkidle",
+        wait_for_ms: int = 2500,
         style: dict[str, str] | None = None,
     ) -> tuple[dict[str, Any], float]:
         body: dict[str, Any] = {
@@ -457,8 +457,8 @@ class DemoB3IQClient(B3IQClient):
         height: int = 900,
         img_format: str = "png",
         dpr: int = 1,
-        wait_until: str = "auto",
-        wait_for_ms: int = 300,
+        wait_until: str = "networkidle",
+        wait_for_ms: int = 2500,
         style: dict[str, str] | None = None,
     ) -> tuple[dict[str, Any], float]:
         label = "Mobile Capture" if width <= 480 else "Desktop Capture"

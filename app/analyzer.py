@@ -106,6 +106,9 @@ class _DOMInspector(HTMLParser):
 
         self.viewport_content: str | None = None
         self.meta_description: str | None = None
+        self.has_head = False
+        self.has_html_tag = False
+        self.has_meta_tags = False
         self.has_main_landmark = False
 
         self.ids: set[str] = set()
@@ -142,13 +145,18 @@ class _DOMInspector(HTMLParser):
         if tag == "a" and attrs.get("name"):
             self.anchor_names.add(attrs["name"].strip())
 
-        if tag == "html" and "lang" in attrs:
-            self.html_lang = attrs["lang"].strip()
+        if tag == "html":
+            self.has_html_tag = True
+            if "lang" in attrs:
+                self.html_lang = attrs["lang"].strip()
+        elif tag == "head":
+            self.has_head = True
         elif tag == "title":
             self._in_title = True
         elif tag in {"script", "style", "noscript", "template"}:
             self._skip_text_depth += 1
         elif tag == "meta":
+            self.has_meta_tags = True
             name = attrs.get("name", "").strip().lower()
             content = attrs.get("content", "").strip()
             if name == "viewport":
@@ -411,10 +419,12 @@ def analyze_page(
             evidence=f"HTTP {status_code}",
         )
 
+    has_document_head = inspector.has_head or inspector.has_html_tag or inspector.has_meta_tags
+
     # 2. Document <title>
     dom_title = " ".join("".join(inspector.title_parts).split())
     page_title = dom_title or str(meta.get("title") or "").strip()
-    if not page_title or len(page_title) < 3:
+    if (not page_title or len(page_title) < 3) and has_document_head:
         add(
             "missing-title",
             "Major",
@@ -424,7 +434,7 @@ def analyze_page(
             "Add a concise, unique <title> inside <head> (e.g. <title>Dashboard — Product Name</title>).",
             wcag="2.4.2",
         )
-    else:
+    elif page_title and len(page_title) >= 3:
         add(
             "pass-title",
             "Pass",
@@ -438,7 +448,7 @@ def analyze_page(
 
     # 3. <html lang>
     html_lang = inspector.html_lang or str(meta.get("language") or "").strip()
-    if not html_lang:
+    if not html_lang and has_document_head:
         add(
             "missing-lang",
             "Minor",
@@ -450,27 +460,34 @@ def analyze_page(
         )
 
     # 4. Viewport meta tag & zoom lock
-    if inspector.viewport_content is None:
-        add(
-            "missing-viewport",
-            "Blocker",
-            "Mobile & Layout",
-            "Missing <meta name=\"viewport\"> tag",
-            "Mobile browsers fall back to a 980px virtual viewport, causing tiny text and horizontal overflow.",
-            'Add <meta name="viewport" content="width=device-width, initial-scale=1"> inside <head>.',
-            wcag="1.4.10",
-        )
+    # Only flag missing-viewport when the scraped HTML actually contains a document head/shell
+    # (prevents false positives when Vision returns markdown or a body-only HTML fragment without <head>).
+    viewport_content = inspector.viewport_content
+    if viewport_content is None and meta.get("viewport"):
+        viewport_content = str(meta.get("viewport")).strip()
+
+    if viewport_content is None:
+        if has_document_head:
+            add(
+                "missing-viewport",
+                "Blocker",
+                "Mobile & Layout",
+                "Missing <meta name=\"viewport\"> tag",
+                "Mobile browsers fall back to a 980px virtual viewport, causing tiny text and horizontal overflow.",
+                'Add <meta name="viewport" content="width=device-width, initial-scale=1"> inside <head>.',
+                wcag="1.4.10",
+            )
     else:
-        vp_lower = inspector.viewport_content.lower().replace(" ", "")
+        vp_lower = viewport_content.lower().replace(" ", "")
         if "user-scalable=no" in vp_lower or "user-scalable=0" in vp_lower or "maximum-scale=1" in vp_lower:
             add(
                 "viewport-zoom-disabled",
                 "Major",
                 "Accessibility",
                 "Viewport meta disables pinch-to-zoom",
-                f'Viewport declaration "{inspector.viewport_content}" restricts user scaling on mobile devices.',
+                f'Viewport declaration "{viewport_content}" restricts user scaling on mobile devices.',
                 'Remove user-scalable=no and maximum-scale=1 so users can zoom at least 200% (width=device-width, initial-scale=1).',
-                evidence=inspector.viewport_content,
+                evidence=viewport_content,
                 wcag="1.4.4",
             )
         else:
@@ -481,13 +498,13 @@ def analyze_page(
                 "Responsive viewport meta configured",
                 "Viewport enables device-width scaling without blocking zoom.",
                 "No action required.",
-                evidence=inspector.viewport_content,
+                evidence=viewport_content,
                 wcag="1.4.10",
             )
 
     # 5. Meta description
     meta_desc = inspector.meta_description or str(meta.get("description") or "").strip()
-    if not meta_desc:
+    if not meta_desc and has_document_head:
         add(
             "missing-meta-description",
             "Minor",
@@ -499,7 +516,8 @@ def analyze_page(
 
     # 6. Heading structure (h1 presence, count, hierarchy jumps)
     h1s = [h for h in inspector.headings if h["level"] == 1]
-    if not h1s:
+    markdown_has_h1 = bool(markdown and re.search(r"(?m)^#\s+\S", markdown))
+    if not h1s and not (not inspector.headings and markdown_has_h1):
         add(
             "missing-h1",
             "Major",
@@ -805,7 +823,7 @@ def analyze_page(
     metrics = {
         "title": page_title,
         "html_lang": html_lang,
-        "viewport": inspector.viewport_content,
+        "viewport": viewport_content,
         "headings_count": len(inspector.headings),
         "images_count": len(inspector.images),
         "images_missing_alt": len(missing_alt_imgs),

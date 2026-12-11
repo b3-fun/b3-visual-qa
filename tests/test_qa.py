@@ -408,6 +408,33 @@ def test_deterministic_analyzer_scores_clean_accessible_page_100() -> None:
     assert "pass-a11y-basics" in res["detected_rule_ids"]
 
 
+def test_analyzer_does_not_false_positive_missing_viewport_without_head() -> None:
+    # Markdown-only or body-only fragment returned by Vision without <head> must NOT trigger missing-viewport Blocker
+    md_only = analyze_page(
+        url="https://b3iq.org/",
+        html="",
+        markdown="# B3IQ Cloud\n\nAgent runtime platform.",
+        metadata={"title": "B3IQ Cloud"},
+        http_status=200,
+    )
+    assert "missing-viewport" not in md_only["detected_rule_ids"]
+    assert "missing-lang" not in md_only["detected_rule_ids"]
+    assert "missing-h1" not in md_only["detected_rule_ids"]
+    assert md_only["counts"]["Blocker"] == 0
+    assert md_only["grade"] == "A"
+
+    body_fragment = analyze_page(
+        url="https://b3iq.org/",
+        html="<main><h1>B3IQ</h1><h2>Overview</h2></main>",
+        markdown="# B3IQ\n## Overview",
+        metadata={"title": "B3IQ"},
+        http_status=200,
+    )
+    assert "missing-viewport" not in body_fragment["detected_rule_ids"]
+    assert body_fragment["counts"]["Blocker"] == 0
+    assert body_fragment["grade"] == "A"
+
+
 def test_regression_diff_engine_tracks_new_and_resolved_findings() -> None:
     prev_findings = [
         {"rule_id": "missing-viewport", "severity": "Blocker", "category": "Mobile", "title": "No viewport"},
@@ -445,6 +472,7 @@ def test_healthz_and_static_assets_hygiene(test_client: TestClient) -> None:
     assert "no-cache" in h.headers["cache-control"]
 
     for path, expected_snippet in [
+        ("/", "./b3iq-ui.css"),
         ("/", "./styles.css"),
         ("/", "./app.js"),
         ("/styles.css", "--b3-blue"),
@@ -455,6 +483,12 @@ def test_healthz_and_static_assets_hygiene(test_client: TestClient) -> None:
         assert "private" in r.headers["cache-control"]
         assert "no-cache" in r.headers["cache-control"]
         assert expected_snippet in r.text
+
+    for font_path in ("/manrope.woff2", "/geist-mono.woff2"):
+        fr = test_client.get(font_path)
+        assert fr.status_code == 200
+        assert fr.headers["content-type"].startswith("font/woff2")
+        assert len(fr.content) > 1000
 
 
 def test_full_pipeline_sse_video_and_markdown_export(
@@ -516,7 +550,8 @@ def test_full_pipeline_sse_video_and_markdown_export(
     for sc in shot_calls:
         assert "dpr" in sc["body"]
         assert "device_scale_factor" not in sc["body"]
-        assert sc["body"]["wait_until"] == "auto"
+        assert sc["body"]["wait_until"] == "networkidle"
+        assert sc["body"]["wait_for_ms"] == 2500
 
     vid_calls = [r for r in mock_b3iq.state.requests if r["path"] == "/v1/render/videos"]
     assert len(vid_calls) == 1

@@ -1,10 +1,22 @@
-/* b3-visual-qa client controller — relative API paths safe under / and /sbx/<host>/<port>/<token>/ */
+/* Visual QA client controller — relative API paths safe under / and /sbx/<host>/<port>/<token>/ */
 
 (() => {
   "use strict";
 
   const STAGE_ORDER = ["scrape", "static_checks", "render", "triage"];
-  const GAUGE_CIRCUMFERENCE = 2 * Math.PI * 46; // r=46
+
+  const ICONS = {
+    checkCircle: (size = 12) =>
+      `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`,
+    octagonAlert: (size = 12) =>
+      `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`,
+    alertTriangle: (size = 12) =>
+      `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`,
+    info: (size = 12) =>
+      `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`,
+    trash: (size = 13) =>
+      `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`,
+  };
 
   const state = {
     audits: [],
@@ -12,28 +24,42 @@
     activeMediaTab: "desktop",
     sevFilter: "All",
     searchQuery: "",
+    launcherOpen: false,
     eventSource: null,
     pollTimer: null,
     toastTimer: null,
     routineLoaded: false,
   };
 
-  // DOM refs
   const $ = (id) => document.getElementById(id);
   const el = {
     rail: $("history-rail"),
     openRailBtn: $("open-rail-btn"),
     closeRailBtn: $("close-rail-btn"),
+    railNewAuditBtn: $("rail-new-audit-btn"),
     healthDot: $("health-dot"),
     healthText: $("health-text"),
-    modePill: $("mode-pill"),
     historyFilter: $("history-filter"),
     historyCount: $("history-count"),
     historyList: $("history-list"),
+    utilityContext: $("utility-context"),
     themeToggleBtn: $("theme-toggle-btn"),
     openRoutineBtn: $("open-routine-btn"),
     openTraceBtn: $("open-trace-btn"),
 
+    auditPageHeader: $("audit-page-header"),
+    auditDomainTitle: $("audit-domain-title"),
+    auditTargetLink: $("audit-target-link"),
+    auditHttpPill: $("audit-http-pill"),
+    auditPageLead: $("audit-page-lead"),
+    toggleNewAuditBtn: $("toggle-new-audit-btn"),
+    rerunBtn: $("rerun-btn"),
+    completedVerifiedLine: $("completed-verified-line"),
+    verifiedLineText: $("verified-line-text"),
+    inlineTraceBtn: $("inline-trace-btn"),
+
+    launcherCard: $("launcher-card"),
+    closeLauncherBtn: $("close-launcher-btn"),
     form: $("audit-form"),
     urlInput: $("url-input"),
     goalInput: $("goal-input"),
@@ -41,17 +67,27 @@
     stealthToggle: $("stealth-toggle"),
     launchBtn: $("launch-btn"),
     launchSpinner: $("launch-spinner"),
+    launchPlayIcon: $("launch-play-icon"),
     launchBtnText: $("launch-btn-text"),
     formError: $("form-error"),
 
     stepperBand: $("stepper-band"),
+    stepperTraceBtn: $("stepper-trace-btn"),
     liveIndicator: $("live-indicator"),
     liveMessage: $("live-message"),
-    liveAuditId: $("live-audit-id"),
 
     emptyStage: $("empty-stage"),
     auditWorkspace: $("audit-workspace"),
     auditAlert: $("audit-alert"),
+
+    kpiGrade: $("kpi-grade"),
+    kpiScoreSub: $("kpi-score-sub"),
+    kpiBlockers: $("kpi-blockers"),
+    kpiBlockersSub: $("kpi-blockers-sub"),
+    kpiWarnings: $("kpi-warnings"),
+    kpiWarningsSub: $("kpi-warnings-sub"),
+    kpiPassed: $("kpi-passed"),
+    kpiPassedSub: $("kpi-passed-sub"),
 
     mediaPlaceholder: $("media-placeholder"),
     desktopFrame: $("desktop-frame"),
@@ -71,35 +107,23 @@
     stageMetaLeft: $("stage-meta-left"),
     stageMetaRight: $("stage-meta-right"),
 
-    gaugeArc: $("gauge-arc"),
-    scoreValue: $("score-value"),
-    scoreGrade: $("score-grade"),
-    auditTargetLink: $("audit-target-link"),
-    auditHttpPill: $("audit-http-pill"),
-    auditPageTitle: $("audit-page-title"),
-    diffBadge: $("diff-badge"),
-    diffMeta: $("diff-meta"),
-    countBlocker: $("count-blocker"),
-    countMajor: $("count-major"),
-    countMinor: $("count-minor"),
-    countPass: $("count-pass"),
     auditSummary: $("audit-summary"),
+    auditSummaryFull: $("audit-summary-full"),
     designNotesWrap: $("design-notes-wrap"),
     auditDesignNotes: $("audit-design-notes"),
-    diffDetails: $("diff-details"),
     diffColumns: $("diff-columns"),
 
     copyIssueBtn: $("copy-issue-btn"),
     copyIssueLabel: $("copy-issue-label"),
     downloadMdLink: $("download-md-link"),
     exportJsonBtn: $("export-json-btn"),
-    rerunBtn: $("rerun-btn"),
 
     findingsVisibleCount: $("findings-visible-count"),
     findingsSearch: $("findings-search"),
-    findingsTbody: $("findings-tbody"),
+    findingsList: $("findings-list"),
 
     traceDialog: $("trace-dialog"),
+    traceDialogSub: $("trace-dialog-sub"),
     traceDialogBody: $("trace-dialog-body"),
     routineDialog: $("routine-dialog"),
     routineRunForm: $("routine-run-form"),
@@ -152,8 +176,15 @@
 
   function formatMs(val) {
     if (typeof val !== "number" || !Number.isFinite(val)) return "—";
-    if (val >= 1000) return `${(val / 1000).toFixed(2)}s`;
+    if (val >= 1000) return `${(val / 1000).toFixed(1)} s`;
     return `${Math.round(val)} ms`;
+  }
+
+  function formatBytes(bytes) {
+    if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return "";
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${bytes} B`;
   }
 
   async function apiJson(path, opts = {}) {
@@ -187,7 +218,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // Theme toggle (data-theme + meta[name="color-scheme"] + localStorage)
+  // Theme & Dialog Fallback
   // --------------------------------------------------------------------------
 
   function initTheme() {
@@ -213,7 +244,6 @@
     });
   }
 
-  // Light-dismiss fallback for browsers without <dialog closedby="any">
   function initDialogLightDismissFallback() {
     if ("closedBy" in HTMLDialogElement.prototype) return;
     const isOutside = (e, dlg) => {
@@ -232,7 +262,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // Health & History Rail
+  // Health & Sidebar History
   // --------------------------------------------------------------------------
 
   async function refreshHealth() {
@@ -240,19 +270,17 @@
       const data = await apiJson("./healthz");
       if (data.demo_mode) {
         el.healthDot.dataset.state = "demo";
-        el.healthText.textContent = "Offline demo preview";
-        el.modePill.textContent = "DEMO";
+        el.healthText.textContent = "Demo preview";
       } else if (data.ok) {
         el.healthDot.dataset.state = "ok";
-        el.healthText.textContent = data.in_sandbox ? "B3IQ Sandbox Ready" : "B3IQ API Ready";
-        el.modePill.textContent = data.in_sandbox ? "0 keys" : data.model;
+        el.healthText.textContent = "Browser engine connected";
       } else {
         el.healthDot.dataset.state = "error";
-        el.healthText.textContent = "Database error";
+        el.healthText.textContent = "Service degraded";
       }
     } catch {
       el.healthDot.dataset.state = "error";
-      el.healthText.textContent = "Service unreachable";
+      el.healthText.textContent = "Offline";
     }
   }
 
@@ -267,9 +295,7 @@
         const preferred = state.audits.find((item) => item.status === "completed") || state.audits[0];
         await loadAudit(preferred.id);
       }
-    } catch {
-      // keep existing list
-    }
+    } catch {}
   }
 
   function renderHistoryList() {
@@ -282,34 +308,35 @@
     el.historyList.innerHTML = state.audits
       .map((item) => {
         const selected = item.id === activeId ? " is-selected" : "";
+        const isLive = item.status === "running" || item.status === "queued";
         const scoreLabel =
           item.status === "failed"
-            ? "ERR"
+            ? "Err"
             : item.score !== null && item.score !== undefined
             ? String(item.score)
             : "…";
         let deltaHtml = "";
         if (item.regression_trend === "improved") {
-          deltaHtml = `<span class="history-delta">▲+${item.score_delta}</span>`;
+          deltaHtml = `<span class="history-delta up">+${item.score_delta}</span>`;
         } else if (item.regression_trend === "regressed") {
-          deltaHtml = `<span class="history-delta">▼${item.score_delta}</span>`;
+          deltaHtml = `<span class="history-delta down">${item.score_delta}</span>`;
         }
-        const videoDot = item.has_video ? " · MP4" : "";
+        const liveDot = isLive ? `<span class="b3-live-dot" aria-hidden="true"></span>` : "";
+        const videoTag = item.has_video ? " · MP4" : "";
         return `
           <div class="history-item${selected}" role="button" tabindex="0" data-audit-id="${escapeHtml(item.id)}">
             <div class="history-item-main">
               <span class="history-host" title="${escapeHtml(item.url)}">${escapeHtml(formatHost(item.final_url || item.url))}</span>
-              <span class="history-meta tabular">
-                <span>${escapeHtml(formatRelTime(item.created_at))}${videoDot}</span>
+              <span class="history-meta tabular-nums">
+                ${liveDot}
+                <span>${escapeHtml(formatRelTime(item.created_at))}${videoTag}</span>
                 ${deltaHtml}
               </span>
             </div>
             <div class="history-right">
-              <span class="history-score tabular">${escapeHtml(scoreLabel)}</span>
-              <button type="button" class="history-del" data-delete-id="${escapeHtml(item.id)}" aria-label="Delete audit ${escapeHtml(item.id)}" title="Delete run">
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
+              <span class="b3-pill tabular-nums" data-tone="quiet">${escapeHtml(scoreLabel)}</span>
+              <button type="button" class="history-del" data-delete-id="${escapeHtml(item.id)}" aria-label="Delete audit for ${escapeHtml(formatHost(item.url))}" title="Delete audit">
+                ${ICONS.trash(13)}
               </button>
             </div>
           </div>
@@ -333,10 +360,25 @@
     }
   }
 
+  function syncLauncherVisibility() {
+    const hasAudit = Boolean(state.activeAudit);
+    const showLauncher = !hasAudit || state.launcherOpen;
+    el.launcherCard.hidden = !showLauncher;
+    el.closeLauncherBtn.hidden = !hasAudit;
+
+    // Enforce ONE .b3-btn-brand primary CTA per view
+    if (hasAudit && state.launcherOpen) {
+      el.rerunBtn.className = "b3-btn b3-btn-raised";
+    } else {
+      el.rerunBtn.className = "b3-btn b3-btn-brand";
+    }
+  }
+
   async function launchAudit(url, goal, includeVideo, stealth) {
     el.formError.hidden = true;
     el.launchBtn.disabled = true;
     el.launchSpinner.hidden = false;
+    el.launchPlayIcon.hidden = true;
     el.launchBtnText.textContent = "Launching...";
 
     try {
@@ -351,6 +393,7 @@
       });
       state.activeAudit = created;
       state.activeMediaTab = "desktop";
+      state.launcherOpen = false;
       renderActiveAudit();
       await refreshHistory(false);
       connectStream(created.id);
@@ -361,7 +404,8 @@
     } finally {
       el.launchBtn.disabled = false;
       el.launchSpinner.hidden = true;
-      el.launchBtnText.textContent = "Run Visual QA";
+      el.launchPlayIcon.hidden = false;
+      el.launchBtnText.textContent = "Run visual QA";
     }
   }
 
@@ -370,6 +414,7 @@
     try {
       const data = await apiJson(`./api/audits/${encodeURIComponent(auditId)}`);
       state.activeAudit = data;
+      state.launcherOpen = false;
       renderActiveAudit();
       renderHistoryList();
       if (data.status === "queued" || data.status === "running") {
@@ -431,7 +476,6 @@
       }
     };
 
-    // Lightweight polling fallback so live runs never stall if a proxy buffers or drops SSE
     state.pollTimer = setInterval(() => {
       if (!state.activeAudit || state.activeAudit.id !== auditId) {
         closeStream();
@@ -459,38 +503,83 @@
           }
         }
       }
-    } catch {
-      // ignore transient poll glitch
-    }
+    } catch {}
   }
 
   // --------------------------------------------------------------------------
-  // Rendering: Stepper, Media Stage, Scorecard, Findings Table
+  // Rendering: Header, Stepper, Summary Strip, Media Stage & Findings Rows
   // --------------------------------------------------------------------------
 
   function renderActiveAudit() {
     const a = state.activeAudit;
+    syncLauncherVisibility();
+
     if (!a) {
+      el.utilityContext.textContent = "Visual QA Studio";
+      el.auditPageHeader.hidden = true;
       el.emptyStage.hidden = false;
       el.stepperBand.hidden = true;
       el.auditWorkspace.hidden = true;
       return;
     }
 
+    el.utilityContext.textContent = "Audit report";
+    el.auditPageHeader.hidden = false;
     el.emptyStage.hidden = true;
-    el.stepperBand.hidden = false;
     el.auditWorkspace.hidden = false;
 
+    renderPageHeader();
     renderStepper();
     renderAlert();
+    renderSummaryStrip();
     renderMediaStage();
-    renderScorecard();
-    renderFindingsTable();
+    renderFindingsList();
+  }
+
+  function renderPageHeader() {
+    const a = state.activeAudit;
+    const displayUrl = a.final_url || a.url;
+    const hostLabel = formatHost(displayUrl);
+    el.auditDomainTitle.textContent = hostLabel;
+    el.auditTargetLink.href = displayUrl;
+    el.auditHttpPill.textContent = a.http_status ? `HTTP ${a.http_status}` : "HTTP —";
+
+    const diff = a.regression_diff;
+    let trendPart = "Baseline run";
+    if (diff?.has_previous) {
+      const sign = diff.score_delta > 0 ? "+" : "";
+      trendPart = `${sign}${diff.score_delta} pts vs previous (${diff.new_findings.length} new, ${diff.resolved_findings.length} resolved)`;
+    }
+    const media = a.media || {};
+    const dShot = media.desktop_screenshot;
+    const mShot = media.mobile_screenshot;
+    const dLabel = `Desktop ${dShot?.width || 1440}×${dShot?.height || 900}`;
+    const mLabel = `Mobile ${mShot?.width || 390}×${mShot?.height || 844}`;
+    el.auditPageLead.textContent = `${dLabel} · ${mLabel} · ${trendPart}`;
+
+    const isCompleted = a.status === "completed";
+    el.completedVerifiedLine.hidden = !isCompleted;
+    if (isCompleted) {
+      const totalMs = a.telemetry?.stages?.total_ms;
+      const timingSuffix = totalMs != null ? ` · ${formatMs(totalMs)}` : "";
+      const titleSuffix = a.page_title ? ` · ${a.page_title}` : "";
+      el.verifiedLineText.textContent = `4/4 stages complete${timingSuffix}${titleSuffix}`;
+    }
+
+    el.downloadMdLink.href = `./api/audits/${encodeURIComponent(a.id)}/report.md`;
+    el.downloadMdLink.download = `visual-qa-${a.id}.md`;
   }
 
   function renderStepper() {
     const a = state.activeAudit;
     if (!a) return;
+
+    // Collapse the 4-box pipeline stepper completely when completed!
+    if (a.status === "completed") {
+      el.stepperBand.hidden = true;
+      return;
+    }
+    el.stepperBand.hidden = false;
 
     const currentIdx = STAGE_ORDER.indexOf(a.current_stage);
     const stagesTelemetry = a.telemetry?.stages || {};
@@ -499,9 +588,7 @@
       const step = node.dataset.step;
       const idx = STAGE_ORDER.indexOf(step);
       let stateVal = "pending";
-      if (a.status === "completed" || a.current_stage === "done") {
-        stateVal = "done";
-      } else if (a.status === "failed") {
+      if (a.status === "failed") {
         const errStage = a.error?.stage;
         if (step === errStage) stateVal = "failed";
         else if (stagesTelemetry[`${step}_ms`] != null) stateVal = "done";
@@ -512,6 +599,13 @@
       }
       node.dataset.state = stateVal;
 
+      const idxBadge = node.querySelector(".step-index");
+      if (idxBadge) {
+        if (stateVal === "done") idxBadge.innerHTML = ICONS.checkCircle(12);
+        else if (stateVal === "failed") idxBadge.innerHTML = ICONS.octagonAlert(12);
+        else idxBadge.textContent = String(idx + 1);
+      }
+
       const timingEl = node.querySelector(`[data-timing="${step}"]`);
       if (timingEl) {
         const ms = stagesTelemetry[`${step}_ms`];
@@ -519,15 +613,14 @@
       }
     });
 
-    el.liveIndicator.dataset.status = a.status;
-    el.liveAuditId.textContent = a.id;
+    el.liveIndicator.hidden = a.status === "failed";
     const events = a.events || [];
     if (events.length > 0) {
       el.liveMessage.textContent = events[events.length - 1].message;
-    } else if (a.status === "completed") {
-      el.liveMessage.textContent = `Completed in ${formatMs(stagesTelemetry.total_ms)}`;
     } else if (a.status === "failed") {
       el.liveMessage.textContent = a.error?.message || "Audit failed";
+    } else {
+      el.liveMessage.textContent = "Running browser inspection...";
     }
   }
 
@@ -536,17 +629,94 @@
     if (a.status === "failed" && a.error) {
       el.auditAlert.hidden = false;
       el.auditAlert.dataset.level = "error";
-      el.auditAlert.innerHTML = `<strong>Audit Failed (${escapeHtml(a.error.code || "error")}):</strong> ${escapeHtml(a.error.message || "Upstream B3IQ call failed.")}`;
+      el.auditAlert.innerHTML = `<strong>Audit failed (${escapeHtml(a.error.code || "error")}):</strong> ${escapeHtml(a.error.message || "Upstream call failed.")}`;
       return;
     }
     const aiErr = a.telemetry?.ai_triage_error;
     if (aiErr) {
       el.auditAlert.hidden = false;
       el.auditAlert.dataset.level = "warning";
-      el.auditAlert.innerHTML = `<strong>AI Triage Warning (${escapeHtml(aiErr.code || "upstream_error")}):</strong> ${escapeHtml(aiErr.message)} Deterministic DOM &amp; Render results remain valid below.`;
+      el.auditAlert.innerHTML = `<strong>AI triage warning:</strong> ${escapeHtml(aiErr.message)} Deterministic checks remain valid below.`;
       return;
     }
     el.auditAlert.hidden = true;
+  }
+
+  function renderSummaryStrip() {
+    const a = state.activeAudit;
+    const score = typeof a.score === "number" ? a.score : null;
+    const counts = a.counts || { Blocker: 0, Major: 0, Minor: 0, Pass: 0 };
+    const diff = a.regression_diff;
+
+    if (score !== null) {
+      el.kpiGrade.textContent = `Grade ${a.grade || "—"}`;
+      let deltaTxt = "Baseline run";
+      let subCls = "kpi-sub";
+      if (diff?.has_previous) {
+        const sign = diff.score_delta > 0 ? "+" : "";
+        deltaTxt = `${sign}${diff.score_delta} pts vs prev`;
+        if (diff.score_delta > 0) subCls = "kpi-sub up";
+        else if (diff.score_delta < 0) subCls = "kpi-sub down";
+      }
+      el.kpiScoreSub.textContent = `${score} / 100 · ${deltaTxt}`;
+      el.kpiScoreSub.className = subCls;
+    } else {
+      el.kpiGrade.textContent = a.status === "failed" ? "Failed" : "Auditing";
+      el.kpiScoreSub.textContent = "Evaluating DOM & renders";
+      el.kpiScoreSub.className = "kpi-sub";
+    }
+
+    const blockers = counts.Blocker || 0;
+    el.kpiBlockers.textContent = String(blockers);
+    el.kpiBlockers.className = `b3-kpi ${blockers > 0 ? "tone-danger" : "tone-live"}`;
+    el.kpiBlockersSub.textContent = blockers > 0 ? "Release blocking" : "None detected";
+
+    const majors = counts.Major || 0;
+    const minors = counts.Minor || 0;
+    const warnings = majors + minors;
+    el.kpiWarnings.textContent = String(warnings);
+    // Warm amber if majors exist, neutral muted ink otherwise — NEVER brand blue!
+    el.kpiWarnings.className = `b3-kpi ${majors > 0 ? "tone-warn" : warnings > 0 ? "tone-muted" : ""}`.trim();
+    el.kpiWarningsSub.textContent = `${majors} major · ${minors} minor`;
+
+    const passed = counts.Pass || 0;
+    el.kpiPassed.textContent = String(passed);
+    el.kpiPassedSub.innerHTML = `${ICONS.checkCircle(12)}<span>Static &amp; DOM checks</span>`;
+
+    // Review summary & regression diff inside compact collapsible header
+    const summaryText =
+      a.summary || (a.status === "failed" ? "Audit stopped before scoring." : "Analyzing page DOM and visual captures...");
+    el.auditSummary.textContent = summaryText;
+    el.auditSummaryFull.textContent = summaryText;
+
+    if (a.design_notes) {
+      el.designNotesWrap.hidden = false;
+      el.auditDesignNotes.textContent = a.design_notes;
+    } else {
+      el.designNotesWrap.hidden = true;
+    }
+
+    if (diff?.has_previous && (diff.new_findings.length || diff.resolved_findings.length)) {
+      el.diffColumns.hidden = false;
+      const newList = diff.new_findings.length
+        ? diff.new_findings.map((f) => `<li><strong>${escapeHtml(f.severity)}:</strong> ${escapeHtml(f.title)}</li>`).join("")
+        : `<li>No new regressions</li>`;
+      const resolvedList = diff.resolved_findings.length
+        ? diff.resolved_findings.map((f) => `<li><strong>${escapeHtml(f.severity)}:</strong> ${escapeHtml(f.title)}</li>`).join("")
+        : `<li>No newly resolved issues</li>`;
+      el.diffColumns.innerHTML = `
+        <div>
+          <div class="diff-list-title" style="color:var(--hp4-danger)">New (${diff.new_findings.length})</div>
+          <ul class="diff-list">${newList}</ul>
+        </div>
+        <div>
+          <div class="diff-list-title" style="color:var(--hp4-live-text)">Resolved (${diff.resolved_findings.length})</div>
+          <ul class="diff-list">${resolvedList}</ul>
+        </div>
+      `;
+    } else {
+      el.diffColumns.hidden = true;
+    }
   }
 
   function renderMediaStage() {
@@ -576,7 +746,7 @@
         el.openArtifactLink.hidden = false;
         el.expandMediaBtn.hidden = false;
         el.stageMetaLeft.textContent = `Desktop · ${desktop.width || 1440}×${desktop.height || 900} ${(desktop.format || "png").toUpperCase()}`;
-        el.stageMetaRight.textContent = desktop.bytes ? `${Math.round(desktop.bytes / 1024)} KB` : "B3IQ Render";
+        el.stageMetaRight.textContent = formatBytes(desktop.bytes) || "Captured";
       } else {
         el.mediaPlaceholder.hidden = false;
         el.stageMetaLeft.textContent = "Desktop 1440×900";
@@ -590,7 +760,7 @@
         el.openArtifactLink.hidden = false;
         el.expandMediaBtn.hidden = false;
         el.stageMetaLeft.textContent = `Mobile · ${mobile.width || 390}×${mobile.height || 844} ${(mobile.format || "png").toUpperCase()}`;
-        el.stageMetaRight.textContent = mobile.bytes ? `${Math.round(mobile.bytes / 1024)} KB` : "B3IQ Render";
+        el.stageMetaRight.textContent = formatBytes(mobile.bytes) || "Captured";
       } else {
         el.mediaPlaceholder.hidden = false;
         el.stageMetaLeft.textContent = "Mobile 390×844";
@@ -614,28 +784,28 @@
         }
         el.openArtifactLink.href = video.mp4_url;
         el.openArtifactLink.hidden = false;
-        el.stageMetaLeft.textContent = `MP4 Walkthrough · ${video.job_id || "render"}`;
+        el.stageMetaLeft.textContent = "MP4 walkthrough clip";
         el.stageMetaRight.textContent =
-          typeof video.duration_s === "number" ? `${video.duration_s.toFixed(1)}s · H.264` : "Ready";
+          typeof video.duration_s === "number" ? `${video.duration_s.toFixed(1)} s · H.264` : "Ready";
       } else {
         el.reproVideo.hidden = true;
         el.videoStatusBox.hidden = false;
         if (!video.enabled || video.status === "skipped") {
-          el.videoStatusCode.textContent = "VIDEO SKIPPED";
-          el.videoStatusMsg.textContent = "MP4 repro clip was disabled for this run. Enable 'MP4 Repro Clip' and re-run to record a narrated walkthrough.";
+          el.videoStatusCode.textContent = "Video skipped";
+          el.videoStatusMsg.textContent = "MP4 walkthrough was disabled for this run. Enable it in New audit to record a clip.";
         } else if (video.status === "failed" || video.status === "timed_out" || video.status === "canceled") {
-          el.videoStatusCode.textContent = `VIDEO ${video.status.toUpperCase()}`;
-          el.videoStatusMsg.textContent = video.error || "B3IQ Render could not plan or render an MP4 clip for this page.";
+          el.videoStatusCode.textContent = `Video ${video.status}`;
+          el.videoStatusMsg.textContent = video.error || "Walkthrough video could not be rendered for this page.";
         } else if (video.status === "succeeded" && video.poster_url) {
-          el.videoStatusCode.textContent = "PREVIEW POSTER";
-          el.videoStatusMsg.textContent = "Demo mode completed without binary MP4 stream. Disable DEMO_MODE to record live H.264 MP4 clips on B3IQ Render.";
+          el.videoStatusCode.textContent = "Demo poster";
+          el.videoStatusMsg.textContent = "Demo mode completed without a binary MP4 stream.";
         } else {
-          el.videoStatusCode.textContent = (video.phase || video.status || "RENDERING").toUpperCase();
-          const q = video.queue_position ? ` (queue position #${video.queue_position})` : "";
-          el.videoStatusMsg.textContent = `B3IQ Render is planning and encoding the walkthrough video${q}...`;
+          el.videoStatusCode.textContent = "Rendering video";
+          const q = video.queue_position ? ` (queue #${video.queue_position})` : "";
+          el.videoStatusMsg.textContent = `Planning and encoding walkthrough clip${q}...`;
         }
-        el.stageMetaLeft.textContent = `MP4 Repro · ${video.status || "pending"}`;
-        el.stageMetaRight.textContent = video.job_id || "—";
+        el.stageMetaLeft.textContent = "MP4 walkthrough";
+        el.stageMetaRight.textContent = video.status || "Pending";
       }
 
       const beats = video.planned_beats || [];
@@ -646,7 +816,7 @@
             (b, i) => `
             <div class="beat-row">
               <span class="beat-num">0${i + 1}</span>
-              <span>${escapeHtml(b.title ? `${b.title}: ` : "")}${escapeHtml(b.say || "Browser action step")}</span>
+              <span>${escapeHtml(b.title ? `${b.title}: ` : "")}${escapeHtml(b.say || "Browser step")}</span>
             </div>`
           )
           .join("");
@@ -656,93 +826,30 @@
     }
   }
 
-  function renderScorecard() {
-    const a = state.activeAudit;
-    const score = typeof a.score === "number" ? a.score : null;
-    const counts = a.counts || { Blocker: 0, Major: 0, Minor: 0, Pass: 0 };
-
-    if (score !== null) {
-      el.scoreValue.textContent = String(score);
-      el.scoreGrade.textContent = `Grade ${a.grade || "-"}`;
-      const offset = GAUGE_CIRCUMFERENCE * (1 - score / 100);
-      el.gaugeArc.style.strokeDashoffset = String(offset);
-      el.gaugeArc.dataset.band = score >= 85 ? "good" : score >= 65 ? "warn" : "bad";
-    } else {
-      el.scoreValue.textContent = "—";
-      el.scoreGrade.textContent = a.status === "failed" ? "Failed" : "Auditing";
-      el.gaugeArc.style.strokeDashoffset = String(GAUGE_CIRCUMFERENCE);
-      delete el.gaugeArc.dataset.band;
+  function severityPillHtml(severity) {
+    if (severity === "Blocker") {
+      return `<span class="b3-pill" data-tone="error">${ICONS.octagonAlert(12)}<span>Blocker</span></span>`;
     }
-
-    const displayUrl = a.final_url || a.url;
-    el.auditTargetLink.href = displayUrl;
-    el.auditTargetLink.textContent = formatHost(displayUrl);
-    el.auditHttpPill.textContent = a.http_status ? `HTTP ${a.http_status}` : "HTTP —";
-    el.auditPageTitle.textContent = a.page_title || (a.status === "running" ? "Scraping page..." : "Untitled document");
-
-    // Regression diff badge
-    const diff = a.regression_diff;
-    if (diff?.has_previous) {
-      const sign = diff.score_delta > 0 ? "+" : "";
-      el.diffBadge.dataset.trend = diff.trend;
-      const arrow = diff.trend === "improved" ? "▲ " : diff.trend === "regressed" ? "▼ " : "= ";
-      el.diffBadge.textContent = `${arrow}${sign}${diff.score_delta} pts vs prev`;
-      el.diffMeta.textContent = `${diff.new_findings.length} new · ${diff.resolved_findings.length} resolved`;
-
-      if (diff.new_findings.length || diff.resolved_findings.length) {
-        el.diffDetails.hidden = false;
-        const newList = diff.new_findings.length
-          ? diff.new_findings.map((f) => `<li><strong>[${escapeHtml(f.severity)}]</strong> ${escapeHtml(f.title)}</li>`).join("")
-          : `<li>No new regressions</li>`;
-        const resolvedList = diff.resolved_findings.length
-          ? diff.resolved_findings.map((f) => `<li><strong>[${escapeHtml(f.severity)}]</strong> ${escapeHtml(f.title)}</li>`).join("")
-          : `<li>No newly resolved issues</li>`;
-        el.diffColumns.innerHTML = `
-          <div>
-            <div class="diff-list-title" style="color:var(--sev-blocker)">New Regressions (${diff.new_findings.length})</div>
-            <ul class="diff-list">${newList}</ul>
-          </div>
-          <div>
-            <div class="diff-list-title" style="color:var(--sev-pass)">Resolved Since Previous (${diff.resolved_findings.length})</div>
-            <ul class="diff-list">${resolvedList}</ul>
-          </div>
-        `;
-      } else {
-        el.diffDetails.hidden = true;
-      }
-    } else {
-      el.diffBadge.dataset.trend = "baseline";
-      el.diffBadge.textContent = "Baseline run";
-      el.diffMeta.textContent = "Future audits of this URL will diff against this run";
-      el.diffDetails.hidden = true;
+    if (severity === "Major") {
+      return `<span class="b3-pill" data-tone="warning">${ICONS.alertTriangle(12)}<span>Major</span></span>`;
     }
-
-    el.countBlocker.textContent = String(counts.Blocker || 0);
-    el.countMajor.textContent = String(counts.Major || 0);
-    el.countMinor.textContent = String(counts.Minor || 0);
-    el.countPass.textContent = String(counts.Pass || 0);
-
-    el.auditSummary.textContent =
-      a.summary || (a.status === "failed" ? "Audit stopped before scoring." : "Analyzing page DOM and visual captures...");
-
-    if (a.design_notes) {
-      el.designNotesWrap.hidden = false;
-      el.auditDesignNotes.textContent = a.design_notes;
-    } else {
-      el.designNotesWrap.hidden = true;
+    if (severity === "Minor") {
+      return `<span class="b3-pill" data-tone="quiet">${ICONS.info(12)}<span>Minor</span></span>`;
     }
-
-    el.downloadMdLink.href = `./api/audits/${encodeURIComponent(a.id)}/report.md`;
-    el.downloadMdLink.download = `visual-qa-${a.id}.md`;
+    return `<span class="b3-pill" data-tone="success">${ICONS.checkCircle(12)}<span>Pass</span></span>`;
   }
 
-  function renderFindingsTable() {
+  function renderFindingsList() {
     const a = state.activeAudit;
     const all = a?.findings || [];
     const q = state.searchQuery.trim().toLowerCase();
 
     const filtered = all.filter((f) => {
-      if (state.sevFilter !== "All" && f.severity !== state.sevFilter) return false;
+      if (state.sevFilter === "Warnings") {
+        if (f.severity !== "Major" && f.severity !== "Minor") return false;
+      } else if (state.sevFilter !== "All" && f.severity !== state.sevFilter) {
+        return false;
+      }
       if (q) {
         const hay = `${f.rule_id} ${f.category} ${f.title} ${f.detail} ${f.fix} ${f.evidence || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -753,40 +860,46 @@
     el.findingsVisibleCount.textContent = `${filtered.length} of ${all.length}`;
 
     if (!filtered.length) {
-      el.findingsTbody.innerHTML = `<tr><td colspan="5" class="table-empty">No findings match the current filter.</td></tr>`;
+      el.findingsList.innerHTML = `<li class="finding-empty">No findings match the current filter.</li>`;
       return;
     }
 
-    el.findingsTbody.innerHTML = filtered
+    el.findingsList.innerHTML = filtered
       .map((f) => {
+        const recText = f.severity === "Pass" ? (f.detail || "Check passed.") : (f.fix || f.detail || "");
         const evidenceHtml = f.evidence
           ? `<div class="finding-evidence">${escapeHtml(f.evidence)}</div>`
           : "";
-        const wcagPill = f.wcag ? `<span class="pill pill-mono">WCAG ${escapeHtml(f.wcag)}</span>` : "";
+        const wcagPill = f.wcag ? `<span class="b3-pill" data-tone="quiet">WCAG ${escapeHtml(f.wcag)}</span>` : "";
         const regPill =
           f.regression_status === "new"
-            ? `<span class="pill pill-mono tag-new">NEW</span>`
+            ? `<span class="b3-pill" data-tone="error">New</span>`
             : f.regression_status === "persisted"
-            ? `<span class="pill pill-mono">Persisted</span>`
+            ? `<span class="b3-pill" data-tone="quiet">Persisted</span>`
             : "";
+
         return `
-          <tr>
-            <td><span class="sev-badge" data-sev="${escapeHtml(f.severity)}">${escapeHtml(f.severity)}</span></td>
-            <td>${escapeHtml(f.category)}</td>
-            <td>
-              <div class="finding-title">${escapeHtml(f.title)}</div>
-              <div class="finding-detail">${escapeHtml(f.detail)}</div>
-              ${evidenceHtml}
-            </td>
-            <td class="finding-fix">${escapeHtml(f.fix)}</td>
-            <td>
-              <div class="meta-stack">
-                <span class="pill pill-mono">${escapeHtml(f.source || "static")} · ${escapeHtml(f.rule_id)}</span>
-                ${wcagPill}
-                ${regPill}
+          <li class="finding-row-item">
+            <details class="finding-disclosure">
+              <summary class="finding-row-summary">
+                <div class="finding-row-top">
+                  ${severityPillHtml(f.severity)}
+                  <span class="finding-title">${escapeHtml(f.title)}</span>
+                  ${regPill}
+                  <span class="finding-cat">${escapeHtml(f.category)}</span>
+                </div>
+                <div class="finding-rec">${escapeHtml(recText)}</div>
+              </summary>
+              <div class="finding-expanded-body">
+                ${f.detail ? `<p class="finding-detail-text">${escapeHtml(f.detail)}</p>` : ""}
+                ${evidenceHtml}
+                <div class="finding-tags">
+                  <span class="b3-pill mono" data-tone="quiet">${escapeHtml(f.rule_id || f.source || "check")}</span>
+                  ${wcagPill}
+                </div>
               </div>
-            </td>
-          </tr>
+            </details>
+          </li>
         `;
       })
       .join("");
@@ -799,8 +912,10 @@
   function openTraceModal() {
     const a = state.activeAudit;
     if (!a) {
-      el.traceDialogBody.innerHTML = `<p class="modal-desc">Run or select an audit first to inspect B3IQ API calls and SSE events.</p>`;
+      el.traceDialogSub.textContent = "Upstream calls and stage events";
+      el.traceDialogBody.innerHTML = `<p class="modal-desc">Run or select an audit first to inspect API latencies and pipeline events.</p>`;
     } else {
+      el.traceDialogSub.textContent = `Audit ${a.id} · ${a.telemetry?.model || "deterministic"} · ${a.telemetry?.scrape_tier || "browser"}`;
       const calls = a.telemetry?.calls || [];
       const events = a.events || [];
       const callsRows = calls.length
@@ -810,7 +925,7 @@
               <tr>
                 <td><code>${escapeHtml(c.endpoint)}</code></td>
                 <td>${escapeHtml(c.status)}</td>
-                <td class="tabular">${escapeHtml(formatMs(c.duration_ms))}</td>
+                <td class="tabular-nums">${escapeHtml(formatMs(c.duration_ms))}</td>
                 <td>${escapeHtml(c.detail || "")}</td>
               </tr>`
             )
@@ -822,7 +937,7 @@
             .map(
               (ev) => `
               <tr>
-                <td class="tabular">#${ev.seq}</td>
+                <td class="tabular-nums">#${ev.seq}</td>
                 <td><code>${escapeHtml(ev.stage)}</code></td>
                 <td><code>${escapeHtml(ev.event_type)}</code></td>
                 <td>${escapeHtml(ev.message)}</td>
@@ -833,14 +948,14 @@
 
       el.traceDialogBody.innerHTML = `
         <div>
-          <div class="block-label" style="margin-bottom:8px">B3IQ Upstream API Calls (${escapeHtml(a.id)})</div>
+          <div class="b3-group-label" style="margin-bottom:8px">Upstream API calls (${calls.length})</div>
           <table class="trace-table">
             <thead><tr><th>Endpoint</th><th>Status</th><th>Latency</th><th>Detail</th></tr></thead>
             <tbody>${callsRows}</tbody>
           </table>
         </div>
         <div>
-          <div class="block-label" style="margin-bottom:8px">SSE Pipeline Events (${events.length})</div>
+          <div class="b3-group-label" style="margin-bottom:8px">Pipeline events (${events.length})</div>
           <table class="trace-table">
             <thead><tr><th>Seq</th><th>Stage</th><th>Event</th><th>Message</th></tr></thead>
             <tbody>${eventRows}</tbody>
@@ -875,13 +990,13 @@
     }
     try {
       await navigator.clipboard.writeText(md);
-      el.copyIssueLabel.textContent = "Copied Markdown!";
-      showToast("GitHub Issue Markdown copied to clipboard");
+      el.copyIssueLabel.textContent = "Copied";
+      showToast("GitHub issue Markdown copied to clipboard");
       setTimeout(() => {
-        el.copyIssueLabel.textContent = "Copy Issue Markdown";
+        el.copyIssueLabel.textContent = "Copy issue";
       }, 1800);
     } catch {
-      showToast("Clipboard blocked — use Export .md instead");
+      showToast("Clipboard blocked — use .md export instead");
     }
   }
 
@@ -889,9 +1004,38 @@
   // Event Wiring
   // --------------------------------------------------------------------------
 
+  function setSeverityFilter(sev) {
+    state.sevFilter = sev;
+    document.querySelectorAll("[data-sev-filter]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.sevFilter === state.sevFilter);
+    });
+    renderFindingsList();
+  }
+
   function bindEvents() {
     el.openRailBtn.addEventListener("click", () => el.rail.classList.add("is-open"));
     el.closeRailBtn.addEventListener("click", () => el.rail.classList.remove("is-open"));
+
+    const openNewAuditForm = () => {
+      state.launcherOpen = true;
+      syncLauncherVisibility();
+      el.rail.classList.remove("is-open");
+      el.urlInput.focus();
+      el.urlInput.select();
+    };
+
+    el.railNewAuditBtn.addEventListener("click", openNewAuditForm);
+    el.toggleNewAuditBtn.addEventListener("click", () => {
+      state.launcherOpen = !state.launcherOpen;
+      syncLauncherVisibility();
+      if (state.launcherOpen) {
+        el.urlInput.focus();
+      }
+    });
+    el.closeLauncherBtn.addEventListener("click", () => {
+      state.launcherOpen = false;
+      syncLauncherVisibility();
+    });
 
     el.form.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -928,7 +1072,7 @@
             renderActiveAudit();
           }
           await refreshHistory(true);
-          showToast(`Deleted audit ${id}`);
+          showToast("Audit deleted");
         } catch (err) {
           showToast(`Delete failed: ${err.message}`);
         }
@@ -974,29 +1118,19 @@
     el.mobileImg.addEventListener("click", openLightbox);
 
     document.querySelectorAll("[data-sev-filter]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.sevFilter = btn.dataset.sevFilter;
-        document.querySelectorAll("[data-sev-filter]").forEach((b) => {
-          b.classList.toggle("is-active", b.dataset.sevFilter === state.sevFilter);
-        });
-        renderFindingsTable();
-      });
+      btn.addEventListener("click", () => setSeverityFilter(btn.dataset.sevFilter));
     });
 
     document.querySelectorAll("[data-quick-sev]").forEach((tile) => {
       tile.addEventListener("click", () => {
         const sev = tile.dataset.quickSev;
-        state.sevFilter = state.sevFilter === sev ? "All" : sev;
-        document.querySelectorAll("[data-sev-filter]").forEach((b) => {
-          b.classList.toggle("is-active", b.dataset.sevFilter === state.sevFilter);
-        });
-        renderFindingsTable();
+        setSeverityFilter(state.sevFilter === sev ? "All" : sev);
       });
     });
 
     el.findingsSearch.addEventListener("input", (e) => {
       state.searchQuery = e.target.value;
-      renderFindingsTable();
+      renderFindingsList();
     });
 
     el.copyIssueBtn.addEventListener("click", copyGitHubIssue);
@@ -1023,6 +1157,8 @@
     });
 
     el.openTraceBtn.addEventListener("click", openTraceModal);
+    el.inlineTraceBtn.addEventListener("click", openTraceModal);
+    el.stepperTraceBtn.addEventListener("click", openTraceModal);
     el.openRoutineBtn.addEventListener("click", openRoutineModal);
 
     el.routineRunForm.addEventListener("submit", async (e) => {
@@ -1032,7 +1168,7 @@
       el.routineRunBtn.disabled = true;
       el.routineRunBtn.textContent = "Running...";
       el.routineResult.hidden = false;
-      el.routineResult.textContent = "Invoking POST /v1/routines/nightly-audit/runs?wait=60 ...";
+      el.routineResult.textContent = "Invoking nightly-audit routine...";
       try {
         const res = await apiJson("./api/routines/nightly-audit/run", {
           method: "POST",
@@ -1044,15 +1180,14 @@
         el.routineResult.textContent = `Routine run failed: ${err.message}`;
       } finally {
         el.routineRunBtn.disabled = false;
-        el.routineRunBtn.textContent = "Run Routine Now";
+        el.routineRunBtn.textContent = "Run routine";
       }
     });
 
-    // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
       const tag = document.activeElement?.tagName;
       const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !el.launcherCard.hidden) {
         e.preventDefault();
         el.form.requestSubmit();
         return;
@@ -1060,8 +1195,7 @@
       if (typing) return;
       if (e.key === "/") {
         e.preventDefault();
-        el.urlInput.focus();
-        el.urlInput.select();
+        openNewAuditForm();
       } else if (e.key === "c" || e.key === "C") {
         if (state.activeAudit) copyGitHubIssue();
       } else if (e.key === "t" || e.key === "T") {
@@ -1070,7 +1204,6 @@
     });
   }
 
-  // Bootstrap
   initTheme();
   initDialogLightDismissFallback();
   bindEvents();

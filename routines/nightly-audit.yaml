@@ -38,6 +38,8 @@ steps:
         width: 1440
         height: 900
       format: png
+      wait_until: networkidle
+      wait_for_ms: 2500
   - id: mobile_shot
     name: Capture mobile PNG screenshot
     uses: render/screenshot@1
@@ -48,6 +50,8 @@ steps:
         width: 390
         height: 844
       format: png
+      wait_until: networkidle
+      wait_for_ms: 2500
 output:
   url: "${{ inputs.url }}"
   final_url: "${{ has(steps.scrape_dom.outputs.final_url) ? steps.scrape_dom.outputs.final_url : inputs.url }}"
