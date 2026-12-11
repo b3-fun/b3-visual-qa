@@ -419,7 +419,7 @@ def analyze_page(
             evidence=f"HTTP {status_code}",
         )
 
-    has_document_head = inspector.has_head or inspector.has_html_tag or inspector.has_meta_tags
+    has_document_head = inspector.has_head or inspector.has_meta_tags
 
     # 2. Document <title>
     dom_title = " ".join("".join(inspector.title_parts).split())

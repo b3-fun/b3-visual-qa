@@ -1025,7 +1025,7 @@
     };
 
     el.railNewAuditBtn.addEventListener("click", openNewAuditForm);
-    el.toggleNewAuditBtn.addEventListener("click", () => {
+    el.toggleNewAuditBtn?.addEventListener("click", () => {
       state.launcherOpen = !state.launcherOpen;
       syncLauncherVisibility();
       if (state.launcherOpen) {
@@ -1157,7 +1157,7 @@
     });
 
     el.openTraceBtn.addEventListener("click", openTraceModal);
-    el.inlineTraceBtn.addEventListener("click", openTraceModal);
+    el.inlineTraceBtn?.addEventListener("click", openTraceModal);
     el.stepperTraceBtn.addEventListener("click", openTraceModal);
     el.openRoutineBtn.addEventListener("click", openRoutineModal);
 

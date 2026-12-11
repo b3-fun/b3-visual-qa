@@ -279,6 +279,8 @@ class B3IQClient:
             "You are a principal design engineer and QA lead reviewing a web page capture. "
             "Produce a concise, concrete Visual QA & Design Review JSON object grounded strictly in the provided "
             "DOM metrics, deterministic findings, page content, screenshot (if provided), and prior audit baseline. "
+            "NEVER repeat, rephrase, or duplicate any deterministic finding already present in static_result.findings — "
+            "only emit genuinely new visual, hierarchy, spacing, contrast, or layout observations visible in the capture. "
             "Never invent defects not supported by evidence. Avoid marketing hype. Keep fixes specific and code-level."
         )
 

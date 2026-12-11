@@ -893,7 +893,8 @@ body {
 }
 
 .findings-search-input {
-  width: 190px;
+  flex: 1 1 100%;
+  width: 100%;
   min-height: 32px;
   padding: 5px 10px;
   font-size: 12.5px;

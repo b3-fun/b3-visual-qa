@@ -577,11 +577,27 @@ class AuditPipeline:
                     score = max(0, min(100, score + bounded_adj))
 
                 existing_titles = {str(f.get("title", "")).lower() for f in findings}
+                existing_rule_ids = {str(f.get("rule_id", "")).lower() for f in findings}
+                dup_topic_rules = (
+                    ("missing-viewport", ("viewport",)),
+                    ("empty-button", ("button", "unlabeled", "accessible name", "aria-label")),
+                    ("missing-main", ("main landmark", "<main>")),
+                    ("img-missing-alt", ("alt attribute", "missing alt")),
+                    ("missing-h1", ("<h1>", "missing h1")),
+                    ("missing-lang", ("lang attribute", "<html lang")),
+                )
                 for idx, raw_f in enumerate(ai_resp.get("ai_findings") or [], start=1):
                     if not isinstance(raw_f, dict):
                         continue
                     title = str(raw_f.get("title") or "").strip()
-                    if not title or title.lower() in existing_titles:
+                    title_lc = title.lower()
+                    if not title or title_lc in existing_titles:
+                        continue
+                    is_semantic_dup = any(
+                        rule_id in existing_rule_ids and any(kw in title_lc for kw in kws)
+                        for rule_id, kws in dup_topic_rules
+                    )
+                    if is_semantic_dup:
                         continue
                     sev = raw_f.get("severity")
                     if sev not in {"Blocker", "Major", "Minor"}:
