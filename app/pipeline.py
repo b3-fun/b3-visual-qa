@@ -581,7 +581,7 @@ class AuditPipeline:
                 dup_topic_rules = (
                     ("missing-viewport", ("viewport",)),
                     ("empty-button", ("button", "unlabeled", "accessible name", "aria-label")),
-                    ("missing-main", ("main landmark", "<main>")),
+                    ("missing-main-landmark", ("main landmark", "<main>")),
                     ("img-missing-alt", ("alt attribute", "missing alt")),
                     ("missing-h1", ("<h1>", "missing h1")),
                     ("missing-lang", ("lang attribute", "<html lang")),

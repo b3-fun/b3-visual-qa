@@ -419,7 +419,15 @@ def analyze_page(
             evidence=f"HTTP {status_code}",
         )
 
-    has_document_head = inspector.has_head or inspector.has_meta_tags
+    has_document_head = inspector.has_head or inspector.has_html_tag or inspector.has_meta_tags
+    # Vision/Firecrawl strips <title>/<meta>/<link> out of <head> into `metadata` when returning cleaned `html`.
+    # If <head> is completely empty in HTML yet `metadata` carries head fields (title/description/og),
+    # do not emit a false-positive missing-viewport blocker for tags stripped by the scraper.
+    head_sanitized_by_scraper = (
+        not inspector.has_meta_tags
+        and not inspector.title_parts
+        and bool(meta.get("title") or meta.get("description") or meta.get("og"))
+    )
 
     # 2. Document <title>
     dom_title = " ".join("".join(inspector.title_parts).split())
@@ -467,7 +475,7 @@ def analyze_page(
         viewport_content = str(meta.get("viewport")).strip()
 
     if viewport_content is None:
-        if has_document_head:
+        if has_document_head and not head_sanitized_by_scraper:
             add(
                 "missing-viewport",
                 "Blocker",
