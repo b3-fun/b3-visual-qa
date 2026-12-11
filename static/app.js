@@ -187,21 +187,28 @@
   }
 
   // --------------------------------------------------------------------------
-  // Theme toggle (meta[name="color-scheme"] + localStorage)
+  // Theme toggle (data-theme + meta[name="color-scheme"] + localStorage)
   // --------------------------------------------------------------------------
 
   function initTheme() {
     const meta = document.querySelector('meta[name="color-scheme"]');
+    const applyTheme = (mode) => {
+      const normalized = mode === "dark" ? "dark" : "light";
+      document.documentElement.dataset.theme = normalized;
+      if (meta) meta.content = normalized;
+    };
+    applyTheme(document.documentElement.dataset.theme || "light");
     el.themeToggleBtn.addEventListener("click", () => {
-      const next = meta.content === "light" ? "dark" : "light";
-      meta.content = next;
+      const current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+      const next = current === "dark" ? "light" : "dark";
+      applyTheme(next);
       try {
         localStorage.setItem("b3vqa-color-scheme", next);
       } catch {}
     });
     window.addEventListener("storage", (e) => {
       if (e.key === "b3vqa-color-scheme" && (e.newValue === "light" || e.newValue === "dark")) {
-        meta.content = e.newValue;
+        applyTheme(e.newValue);
       }
     });
   }
