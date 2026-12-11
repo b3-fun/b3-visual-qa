@@ -109,6 +109,7 @@ class AuditPipeline:
         self.client = client
         self._tasks: dict[str, asyncio.Task[Any]] = {}
         self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any] | None]]] = defaultdict(set)
+        self._deleted_ids: set[str] = set()
 
     def start_audit(
         self,
@@ -133,9 +134,18 @@ class AuditPipeline:
         return record
 
     def cancel_audit(self, audit_id: str) -> None:
+        self._deleted_ids.add(audit_id)
         task = self._tasks.pop(audit_id, None)
         if task and not task.done():
             task.cancel()
+        self._close_subscribers(audit_id)
+
+    async def cancel_audit_async(self, audit_id: str) -> None:
+        self._deleted_ids.add(audit_id)
+        task = self._tasks.pop(audit_id, None)
+        if task and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         self._close_subscribers(audit_id)
 
     async def shutdown(self) -> None:
@@ -172,7 +182,9 @@ class AuditPipeline:
         stage: str,
         message: str,
         payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | None:
+        if audit_id in self._deleted_ids:
+            return None
         event = self.store.append_event(
             audit_id,
             event_type=event_type,
@@ -180,6 +192,8 @@ class AuditPipeline:
             message=message,
             payload=payload,
         )
+        if event is None:
+            return None
         for q in list(self._subscribers.get(audit_id, set())):
             try:
                 q.put_nowait(event)
@@ -242,7 +256,8 @@ class AuditPipeline:
             page_state = scrape_resp.get("page_state") if isinstance(scrape_resp.get("page_state"), dict) else {"state": "ok"}
 
             telemetry["scrape_tier"] = scrape_resp.get("tier") or "browser"
-            telemetry["cache_state"] = (scrape_resp.get("cache") or {}).get("state")
+            cache_raw = scrape_resp.get("cache")
+            telemetry["cache_state"] = cache_raw.get("state") if isinstance(cache_raw, dict) else cache_raw
             telemetry["stages"]["scrape_ms"] = scrape_total_ms
 
             self.store.update_audit(
@@ -698,53 +713,57 @@ class AuditPipeline:
             )
 
         except asyncio.CancelledError:
-            self.store.update_audit(
-                audit_id,
-                status="failed",
-                current_stage="failed",
-                error={
-                    "stage": "pipeline",
-                    "code": "canceled",
-                    "message": "Audit was canceled before completion.",
-                },
-            )
+            if audit_id not in self._deleted_ids:
+                self.store.update_audit(
+                    audit_id,
+                    status="failed",
+                    current_stage="failed",
+                    error={
+                        "stage": "pipeline",
+                        "code": "canceled",
+                        "message": "Audit was canceled before completion.",
+                    },
+                )
             raise
         except B3IQAPIError as exc:
-            err_dict = exc.to_dict()
-            log_call(exc.endpoint, 0.0, "error", exc.message)
-            self.store.update_audit(
-                audit_id,
-                status="failed",
-                current_stage="failed",
-                telemetry=telemetry,
-                error=err_dict,
-            )
-            self._emit(
-                audit_id,
-                event_type="audit_failed",
-                stage=exc.stage,
-                message=exc.message,
-                payload=err_dict,
-            )
+            if audit_id not in self._deleted_ids:
+                err_dict = exc.to_dict()
+                log_call(exc.endpoint, 0.0, "error", exc.message)
+                self.store.update_audit(
+                    audit_id,
+                    status="failed",
+                    current_stage="failed",
+                    telemetry=telemetry,
+                    error=err_dict,
+                )
+                self._emit(
+                    audit_id,
+                    event_type="audit_failed",
+                    stage=exc.stage,
+                    message=exc.message,
+                    payload=err_dict,
+                )
         except Exception as exc:
-            err_dict = {
-                "stage": "pipeline",
-                "code": "internal_error",
-                "message": f"Unexpected audit error: {type(exc).__name__}: {exc}",
-            }
-            self.store.update_audit(
-                audit_id,
-                status="failed",
-                current_stage="failed",
-                telemetry=telemetry,
-                error=err_dict,
-            )
-            self._emit(
-                audit_id,
-                event_type="audit_failed",
-                stage="pipeline",
-                message=err_dict["message"],
-                payload=err_dict,
-            )
+            if audit_id not in self._deleted_ids:
+                err_dict = {
+                    "stage": "pipeline",
+                    "code": "internal_error",
+                    "message": f"Unexpected audit error: {type(exc).__name__}: {exc}",
+                }
+                self.store.update_audit(
+                    audit_id,
+                    status="failed",
+                    current_stage="failed",
+                    telemetry=telemetry,
+                    error=err_dict,
+                )
+                self._emit(
+                    audit_id,
+                    event_type="audit_failed",
+                    stage="pipeline",
+                    message=err_dict["message"],
+                    payload=err_dict,
+                )
         finally:
+            self._deleted_ids.discard(audit_id)
             self._close_subscribers(audit_id)

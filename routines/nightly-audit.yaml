@@ -6,7 +6,7 @@ inputs:
   properties:
     url:
       type: string
-      default: "https://demo.b3os.io/"
+      default: "https://b3iq.org/"
       description: Target web application URL to audit
 triggers:
   - type: cron
@@ -16,7 +16,7 @@ triggers:
     catch_up: skip
     overlap: skip
     with:
-      url: "https://demo.b3os.io/"
+      url: "https://b3iq.org/"
 steps:
   - id: scrape_dom
     name: Scrape page DOM, Markdown, and links
@@ -58,5 +58,5 @@ output:
   status_code: "${{ has(steps.scrape_dom.outputs.status_code) ? steps.scrape_dom.outputs.status_code : 0 }}"
   title: "${{ has(steps.scrape_dom.outputs.metadata) && has(steps.scrape_dom.outputs.metadata.title) ? steps.scrape_dom.outputs.metadata.title : '' }}"
   links_count: "${{ has(steps.scrape_dom.outputs.links) ? size(steps.scrape_dom.outputs.links) : 0 }}"
-  desktop_screenshot_url: "${{ steps.desktop_shot.outputs.artifacts[0].url }}"
-  mobile_screenshot_url: "${{ steps.mobile_shot.outputs.artifacts[0].url }}"
+  desktop_screenshot_url: "${{ has(steps.desktop_shot.outputs.artifacts) && size(steps.desktop_shot.outputs.artifacts) > 0 ? steps.desktop_shot.outputs.artifacts[0].url : '' }}"
+  mobile_screenshot_url: "${{ has(steps.mobile_shot.outputs.artifacts) && size(steps.mobile_shot.outputs.artifacts) > 0 ? steps.mobile_shot.outputs.artifacts[0].url : '' }}"

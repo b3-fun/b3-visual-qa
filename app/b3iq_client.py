@@ -2,15 +2,56 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
 
 from app.config import Settings
+
+RETRYABLE_STATUSES = {429, 503}
+MAX_RETRY_AFTER_S = 6.0
+
+
+def _parse_retry_after(header_value: str | None) -> float | None:
+    if not header_value:
+        return None
+    raw = header_value.strip()
+    if not raw:
+        return None
+    try:
+        return max(0.0, min(float(raw), MAX_RETRY_AFTER_S))
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = (dt - datetime.now(timezone.utc)).total_seconds()
+        return max(0.0, min(delta, MAX_RETRY_AFTER_S))
+    except (TypeError, ValueError):
+        return None
+
+
+def _format_transient_message(path: str, status: int, code: str, msg: str) -> str:
+    code_l = (code or "").lower()
+    msg_l = (msg or "").lower()
+    if status == 429 and (code_l == "concurrency_limited" or "concurrency" in msg_l):
+        return (
+            "B3IQ concurrency limit reached after retries — too many active jobs are running right now. "
+            f"Please retry once an active run finishes. ({msg})"
+        )
+    if status == 429:
+        return f"B3IQ {path} rate-limited after retries. Please wait a moment and try again. ({msg})"
+    if status == 503 and (code_l == "node_unavailable" or "node_unavailable" in msg_l):
+        return f"B3IQ worker node temporarily unavailable after retries ({path}). Please try again shortly. ({msg})"
+    return f"B3IQ {path} returned HTTP {status}: {msg}"
 
 
 class B3IQAPIError(Exception):
@@ -100,8 +141,8 @@ class B3IQClient:
 
     def _headers(self, *, openai_compat: bool = False) -> dict[str, str]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if self.settings.b3iq_api_key:
-            headers["Authorization"] = f"Bearer {self.settings.b3iq_api_key}"
+        if self.settings.has_explicit_api_key:
+            headers["Authorization"] = f"Bearer {self.settings.b3iq_api_key.strip()}"
         elif openai_compat:
             # Inside a B3IQ sandbox, the sandbox grant authenticates the request;
             # OpenAI wire format expects a placeholder Authorization header.
@@ -120,43 +161,58 @@ class B3IQClient:
         timeout_s: float | None = None,
     ) -> tuple[dict[str, Any], float]:
         t0 = time.perf_counter()
-        try:
-            resp = await self._client.request(
-                method,
-                path,
-                json=json_body,
-                params=params,
-                headers=self._headers(openai_compat=openai_compat),
-                timeout=timeout_s or self.settings.http_timeout_s,
-            )
-        except httpx.TimeoutException as exc:
-            raise B3IQAPIError(
-                stage=stage,
-                endpoint=path,
-                code="upstream_timeout",
-                message=f"B3IQ request timed out calling {method} {path}",
-                detail=str(exc),
-            ) from exc
-        except httpx.HTTPError as exc:
-            raise B3IQAPIError(
-                stage=stage,
-                endpoint=path,
-                code="connection_error",
-                message=f"Could not reach B3IQ API at {self.settings.b3iq_api_url}{path}",
-                detail=str(exc),
-            ) from exc
+        retry_delays = self.settings.retry_delays
+        max_attempts = 1 + len(retry_delays)
+        resp: httpx.Response | None = None
 
+        for attempt in range(max_attempts):
+            try:
+                resp = await self._client.request(
+                    method,
+                    path,
+                    json=json_body,
+                    params=params,
+                    headers=self._headers(openai_compat=openai_compat),
+                    timeout=timeout_s or self.settings.http_timeout_s,
+                )
+            except httpx.TimeoutException as exc:
+                raise B3IQAPIError(
+                    stage=stage,
+                    endpoint=path,
+                    code="upstream_timeout",
+                    message=f"B3IQ request timed out calling {method} {path}",
+                    detail=str(exc),
+                ) from exc
+            except httpx.HTTPError as exc:
+                raise B3IQAPIError(
+                    stage=stage,
+                    endpoint=path,
+                    code="connection_error",
+                    message=f"Could not reach B3IQ API at {self.settings.b3iq_api_url}{path}",
+                    detail=str(exc),
+                ) from exc
+
+            if resp.status_code in RETRYABLE_STATUSES and attempt < len(retry_delays):
+                base_delay = retry_delays[attempt]
+                if base_delay > 0:
+                    retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
+                    await asyncio.sleep(retry_after if retry_after is not None else base_delay)
+                continue
+
+            if resp.status_code >= 400:
+                code, msg = _extract_error_info(resp)
+                raise B3IQAPIError(
+                    stage=stage,
+                    endpoint=path,
+                    status_code=resp.status_code,
+                    code=code,
+                    message=_format_transient_message(path, resp.status_code, code, msg),
+                    detail=msg,
+                )
+            break
+
+        assert resp is not None
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        if resp.status_code >= 400:
-            code, msg = _extract_error_info(resp)
-            raise B3IQAPIError(
-                stage=stage,
-                endpoint=path,
-                status_code=resp.status_code,
-                code=code,
-                message=f"B3IQ {path} returned HTTP {resp.status_code}: {msg}",
-                detail=msg,
-            )
 
         try:
             payload = resp.json()
@@ -358,8 +414,8 @@ class B3IQClient:
                 openai_compat=True,
             )
         except B3IQAPIError as exc:
-            # If the routed model is text-only or rejected remote image fetch, retry cleanly text-only.
-            if use_vision and exc.status_code in {400, 415, 422}:
+            # If the routed model is text-only or upstream cannot fetch signed Render URLs, retry cleanly text-only.
+            if use_vision and exc.status_code in {400, 415, 422, 500, 502}:
                 raw_resp, elapsed_ms = await self._request(
                     "POST",
                     "/v1/infer/chat/completions",

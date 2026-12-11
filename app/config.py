@@ -35,10 +35,16 @@ class Settings:
     video_poll_interval_s: float
     video_poll_timeout_s: float
     drain_s: float
+    retry_delays: tuple[float, ...] = (1.5, 3.0, 5.0)
 
     @property
     def db_path(self) -> Path:
         return self.data_dir / "visual_qa.db"
+
+    @property
+    def has_explicit_api_key(self) -> bool:
+        key = self.b3iq_api_key.strip()
+        return bool(key) and key.lower() != "in-sandbox"
 
     @property
     def is_in_sandbox(self) -> bool:
@@ -48,9 +54,21 @@ class Settings:
 
 
 def load_settings() -> Settings:
-    api_url = os.getenv("B3IQ_API_URL", "http://127.0.0.1:7700").strip().rstrip("/")
-    api_key = os.getenv("B3IQ_API_KEY", "").strip()
-    model = os.getenv("B3IQ_MODEL", "b3os/default").strip() or "b3os/default"
+    api_url = (
+        os.getenv("B3IQ_API_URL")
+        or os.getenv("B3OS_API_URL")
+        or "http://127.0.0.1:7700"
+    ).strip().rstrip("/")
+    api_key = (
+        os.getenv("B3IQ_API_KEY")
+        or os.getenv("B3OS_API_KEY")
+        or ""
+    ).strip()
+    model = (
+        os.getenv("B3IQ_MODEL")
+        or os.getenv("B3OS_MODEL")
+        or "b3os/default"
+    ).strip() or "b3os/default"
     data_dir = Path(os.getenv("DATA_DIR", "./data").strip() or "./data")
     demo_mode = _env_bool("DEMO_MODE", False)
     return Settings(

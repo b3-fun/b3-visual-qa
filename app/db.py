@@ -257,23 +257,30 @@ class AuditStore:
         stage: str,
         message: str,
         payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | None:
         now = utc_now_iso()
         payload_dict = payload or {}
         with self._lock:
+            exists = self.conn.execute("SELECT 1 FROM audits WHERE id = ?", (audit_id,)).fetchone()
+            if exists is None:
+                return None
             row = self.conn.execute(
                 "SELECT COALESCE(MAX(seq), 0) AS max_seq FROM audit_events WHERE audit_id = ?",
                 (audit_id,),
             ).fetchone()
             seq = int(row["max_seq"]) + 1 if row is not None else 1
-            self.conn.execute(
-                """
-                INSERT INTO audit_events (audit_id, seq, event_type, stage, message, payload_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (audit_id, seq, event_type, stage, message, json.dumps(payload_dict), now),
-            )
-            self.conn.commit()
+            try:
+                self.conn.execute(
+                    """
+                    INSERT INTO audit_events (audit_id, seq, event_type, stage, message, payload_json, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (audit_id, seq, event_type, stage, message, json.dumps(payload_dict), now),
+                )
+                self.conn.commit()
+            except sqlite3.IntegrityError:
+                self.conn.rollback()
+                return None
         return {
             "audit_id": audit_id,
             "seq": seq,

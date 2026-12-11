@@ -2,13 +2,24 @@
 
 **Autonomous Browser QA, accessibility auditor, and video repro recorder on B3IQ.** Scrapes any URL with B3IQ Browsers, runs 20 deterministic DOM/a11y/contrast checks, captures desktop + mobile screenshots and a goal-directed MP4/GIF walkthrough via B3IQ Render, and diffs regressions across SQLite history.
 
-<a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-visual-qa">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/deploy-on-b3iq-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="./assets/deploy-on-b3iq-light.svg">
-    <img alt="Deploy on B3IQ" src="./assets/deploy-on-b3iq-dark.svg" height="38">
-  </picture>
-</a>
+<p>
+  <a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-visual-qa">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./assets/deploy-on-b3iq-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="./assets/deploy-on-b3iq-light.svg">
+      <img alt="Deploy on B3IQ" src="./assets/deploy-on-b3iq-dark.svg" height="38">
+    </picture>
+  </a>&nbsp;
+  <a href="https://visual-qa.b3iq.app">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./assets/try-live-demo-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="./assets/try-live-demo-light.svg">
+      <img alt="Try Live Demo" src="./assets/try-live-demo-dark.svg" height="38">
+    </picture>
+  </a>
+</p>
+
+> **Try it live:** [visual-qa.b3iq.app](https://visual-qa.b3iq.app) · **Browse all templates:** [b3iq.org/platform/templates](https://b3iq.org/platform/templates)
 
 <br/>
 

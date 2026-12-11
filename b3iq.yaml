@@ -58,7 +58,6 @@ services:
     uses:
       - model/b3os/default
       - vision
-      - browser
       - render
       - routine/nightly-audit
     grant:

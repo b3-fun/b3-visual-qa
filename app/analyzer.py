@@ -1067,9 +1067,15 @@ def render_issue_markdown(audit: dict[str, Any]) -> str:
             f"({len(diff.get('new_findings') or [])} new, {len(diff.get('resolved_findings') or [])} resolved)"
         )
 
-    lines.append(
-        f"- **Score:** `{score}/100` (Grade **{grade}**) — {counts['Blocker']} Blocker · {counts['Major']} Major · {counts['Minor']} Minor · {counts['Pass']} Pass"
-    )
+    if score is None:
+        lines.append("- **Score:** N/A (audit failed)")
+        err = audit.get("error")
+        if isinstance(err, dict) and err.get("message"):
+            lines.append(f"- **Error:** {err['message']}")
+    else:
+        lines.append(
+            f"- **Score:** `{score}/100` (Grade **{grade}**) — {counts['Blocker']} Blocker · {counts['Major']} Major · {counts['Minor']} Minor · {counts['Pass']} Pass"
+        )
     lines.append(f"- **Regression Status:** {delta_str}")
     if audit.get("goal"):
         lines.append(f"- **Walkthrough Goal:** {audit['goal']}")

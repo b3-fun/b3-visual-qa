@@ -14,6 +14,7 @@
   </script>
   <meta name="description" content="Autonomous browser QA, accessibility/DOM auditing, desktop and mobile screenshots, and playable MP4 bug repro clips powered by B3IQ.">
   <title>Visual QA — B3IQ</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='7' fill='%230c3eff'/%3E%3Crect x='5.5' y='7' width='17' height='14' rx='2.5' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Ccircle cx='14' cy='14' r='3' fill='%23ffffff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./b3iq-ui.css">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -173,8 +174,8 @@
                 </label>
                 <div class="preset-group" aria-label="Quick example URLs">
                   <span class="b3-label">Examples:</span>
-                  <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://demo.b3os.io/" data-goal="Open the board, inspect primary navigation and verify task cards">demo.b3os.io</button>
-                  <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://demo.b3os.io/billing/" data-goal="Switch pricing to annual billing and verify updated plan pricing">Billing</button>
+                  <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://b3iq.org/" data-goal="Inspect primary navigation, hero CTA clarity, and responsive layout">b3iq.org</button>
+                  <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://b3iq.org/pricing" data-goal="Inspect pricing tiers, toggle billing cadence, and verify plan cards">b3iq.org/pricing</button>
                   <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://example.com" data-goal="Inspect layout hierarchy, contrast, and link semantics">example.com</button>
                 </div>
               </div>
@@ -322,8 +323,8 @@
             <div class="b3-card-body media-body">
               <div class="stage-viewport" id="stage-viewport">
                 <div class="media-placeholder" id="media-placeholder">
-                  <div class="b3-group-label">Render capture</div>
-                  <div class="placeholder-text">Waiting for browser screenshot...</div>
+                  <div class="b3-group-label" id="media-placeholder-title">Render capture</div>
+                  <div class="placeholder-text" id="media-placeholder-text">Waiting for browser screenshot...</div>
                 </div>
 
                 <figure class="shot-frame" id="desktop-frame" hidden>
@@ -499,7 +500,7 @@
       </p>
       <form class="routine-run-form" id="routine-run-form">
         <label class="sr-only" for="routine-url-input">URL for routine run</label>
-        <input class="b3-input b3-sunken" id="routine-url-input" type="url" required placeholder="https://demo.b3os.io/">
+        <input class="b3-input b3-sunken" id="routine-url-input" type="url" required placeholder="https://b3iq.org/">
         <button type="submit" class="b3-btn b3-btn-brand" id="routine-run-btn">Run routine</button>
       </form>
       <div class="routine-result" id="routine-result" hidden></div>

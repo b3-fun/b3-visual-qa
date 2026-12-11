@@ -45,7 +45,11 @@ class MockB3IQState:
         )
         self.scrape_status: int = 200
         self.scrape_http_error: int | None = None
+        self.scrape_cache_value: Any = {"state": "miss", "age_s": 0}
+        self.scrape_failures: list[tuple[int, dict[str, Any]]] = []
+        self.scrape_delay_s: float = 0.0
         self.infer_http_error: int | None = None
+        self.infer_fail_vision_status: int | None = None
         self.infer_summary_override: str | None = None
         self.video_poll_count: int = 0
         self.video_should_fail: bool = False
@@ -77,9 +81,16 @@ class _MockB3IQServer:
             def do_POST(self) -> None:  # noqa: N802
                 path = self.path.split("?", 1)[0]
                 body = self._read_json()
-                state.requests.append({"method": "POST", "path": path, "body": body})
+                auth = self.headers.get("Authorization")
+                state.requests.append({"method": "POST", "path": path, "body": body, "auth": auth})
 
                 if path == "/v1/vision/scrape":
+                    if state.scrape_delay_s > 0:
+                        time.sleep(state.scrape_delay_s)
+                    if state.scrape_failures:
+                        err_code, err_payload = state.scrape_failures.pop(0)
+                        self._send(err_code, err_payload)
+                        return
                     if state.scrape_http_error:
                         self._send(
                             state.scrape_http_error,
@@ -94,7 +105,7 @@ class _MockB3IQServer:
                             "final_url": body["url"],
                             "status_code": state.scrape_status,
                             "tier": "browser",
-                            "cache": {"state": "miss", "age_s": 0},
+                            "cache": state.scrape_cache_value,
                             "markdown": "# Dashboard\n\nStaging metrics overview.",
                             "html": state.scrape_html,
                             "links": [f"{body['url'].rstrip('/')}/#missing-id"],
@@ -145,6 +156,15 @@ class _MockB3IQServer:
                     return
 
                 if path == "/v1/infer/chat/completions":
+                    if state.infer_fail_vision_status:
+                        msgs = body.get("messages") or []
+                        user_msg = msgs[-1] if msgs else {}
+                        if isinstance(user_msg.get("content"), list):
+                            self._send(
+                                state.infer_fail_vision_status,
+                                {"error": {"code": "image_fetch_failed", "message": "Upstream could not fetch signed image URL"}},
+                            )
+                            return
                     if state.infer_http_error:
                         self._send(
                             state.infer_http_error,
@@ -255,22 +275,22 @@ class _MockB3IQServer:
                                     {
                                         "id": "art_vid_mp4",
                                         "kind": "mp4",
-                                        "url": "https://usercontent.b3os.org/a/art_vid/repro.mp4",
+                                        "url": "https://usercontent.b3iq.org/a/art_vid/repro.mp4",
                                     },
                                     {
                                         "id": "art_vid_gif",
                                         "kind": "gif",
-                                        "url": "https://usercontent.b3os.org/a/art_vid/repro.gif",
+                                        "url": "https://usercontent.b3iq.org/a/art_vid/repro.gif",
                                     },
                                     {
                                         "id": "art_vid_poster",
                                         "kind": "poster",
-                                        "url": "https://usercontent.b3os.org/a/art_vid/poster.webp",
+                                        "url": "https://usercontent.b3iq.org/a/art_vid/poster.webp",
                                     },
                                     {
                                         "id": "art_vid_vtt",
                                         "kind": "vtt",
-                                        "url": "https://usercontent.b3os.org/a/art_vid/captions.vtt",
+                                        "url": "https://usercontent.b3iq.org/a/art_vid/captions.vtt",
                                     },
                                 ],
                             },
@@ -313,6 +333,7 @@ def test_client(tmp_path: Path, mock_b3iq: _MockB3IQServer) -> TestClient:
         video_poll_interval_s=0.02,
         video_poll_timeout_s=10.0,
         drain_s=5.0,
+        retry_delays=(0.0, 0.0, 0.0),
     )
     app = create_app(settings=settings)
     with TestClient(app) as client:
@@ -497,6 +518,8 @@ def test_healthz_and_static_assets_hygiene(test_client: TestClient) -> None:
         assert fr.headers["content-type"].startswith("font/woff2")
         assert len(fr.content) > 1000
 
+    assert test_client.get("/favicon.ico").status_code == 204
+
 
 def test_full_pipeline_sse_video_and_markdown_export(
     test_client: TestClient,
@@ -670,7 +693,7 @@ def test_nightly_routine_endpoint(test_client: TestClient) -> None:
     assert "vision/scrape@1" in spec.json()["definition"]
     assert "render/screenshot@1" in spec.json()["definition"]
 
-    run = test_client.post("/api/routines/nightly-audit/run", json={"url": "https://demo.b3os.io/"})
+    run = test_client.post("/api/routines/nightly-audit/run", json={"url": "https://b3iq.org/"})
     assert run.status_code == 200
     payload = run.json()
     assert payload["ok"] is True
@@ -809,3 +832,126 @@ def test_pipeline_reconciles_contradictory_llm_readiness_summary(
     assert len(infer_calls) == 1
     system_msg = infer_calls[0]["body"]["messages"][0]["content"]
     assert "NEVER claim the page is 'ready for release'" in system_msg
+
+
+def test_vision_string_cache_and_render_issue_markdown_score_none(
+    test_client: TestClient,
+    mock_b3iq: _MockB3IQServer,
+) -> None:
+    # Vision returning cache="hit" (string instead of dict) must NOT crash pipeline.py
+    mock_b3iq.state.scrape_cache_value = "hit"
+    r = test_client.post("/api/audits", json={"url": "https://b3iq.org/", "include_video": False})
+    assert r.status_code == 202
+    audit = _wait_for_audit(test_client, r.json()["id"])
+    assert audit["status"] == "completed"
+    assert audit["telemetry"]["cache_state"] == "hit"
+
+    # render_issue_markdown with score=None must render N/A (audit failed), never `None/100`
+    md = render_issue_markdown(
+        {
+            "id": "qa_fail01",
+            "url": "https://b3iq.org/",
+            "score": None,
+            "grade": None,
+            "error": {"stage": "scrape", "code": "scrape_failed", "message": "Target timed out"},
+            "findings": [],
+        }
+    )
+    assert "None/100" not in md
+    assert "N/A (audit failed)" in md
+    assert "Target timed out" in md
+
+
+def test_retry_backoff_multimodal_502_fallback_and_b3os_env_fallbacks(
+    tmp_path: Path,
+    mock_b3iq: _MockB3IQServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.config import load_settings
+
+    # Verify B3OS_* fallbacks and in-sandbox key suppression
+    monkeypatch.delenv("B3IQ_API_URL", raising=False)
+    monkeypatch.delenv("B3IQ_API_KEY", raising=False)
+    monkeypatch.delenv("B3IQ_MODEL", raising=False)
+    monkeypatch.setenv("B3OS_API_URL", "http://127.0.0.1:7700/")
+    monkeypatch.setenv("B3OS_API_KEY", "b3os_secret_key")
+    monkeypatch.setenv("B3OS_MODEL", "b3os/custom")
+    env_cfg = load_settings()
+    assert env_cfg.b3iq_api_url == "http://127.0.0.1:7700"
+    assert env_cfg.b3iq_api_key == "b3os_secret_key"
+    assert env_cfg.b3iq_model == "b3os/custom"
+    assert env_cfg.has_explicit_api_key is True
+
+    # Test transient 503/429 retry recovery + 502 multimodal fallback + in-sandbox header suppression
+    mock_b3iq.state.reset()
+    mock_b3iq.state.scrape_failures = [
+        (503, {"error": {"code": "node_unavailable", "message": "worker restarting"}}),
+        (429, {"error": {"code": "concurrency_limited", "message": "busy"}}),
+    ]
+    mock_b3iq.state.infer_fail_vision_status = 502
+    settings = Settings(
+        b3iq_api_url=mock_b3iq.base_url,
+        b3iq_api_key="in-sandbox",
+        b3iq_model="b3os/default",
+        data_dir=tmp_path / "retry",
+        demo_mode=False,
+        http_timeout_s=15.0,
+        video_poll_interval_s=0.02,
+        video_poll_timeout_s=10.0,
+        drain_s=5.0,
+        retry_delays=(0.0, 0.0, 0.0),
+    )
+    with TestClient(create_app(settings=settings)) as client:
+        r = client.post("/api/audits", json={"url": "https://b3iq.org/", "include_video": False})
+        audit = _wait_for_audit(client, r.json()["id"])
+        assert audit["status"] == "completed"
+        assert audit["telemetry"]["ai_triage_status"] == "succeeded"
+
+        scrape_calls = [req for req in mock_b3iq.state.requests if req["path"] == "/v1/vision/scrape"]
+        assert len(scrape_calls) == 3
+        assert all(req["auth"] is None for req in scrape_calls)
+        shot_calls = [req for req in mock_b3iq.state.requests if req["path"] == "/v1/render/screenshots"]
+        assert all(req["auth"] is None for req in shot_calls)
+        infer_calls = [req for req in mock_b3iq.state.requests if req["path"] == "/v1/infer/chat/completions"]
+        # First multimodal call got 502, second text-only fallback succeeded!
+        assert len(infer_calls) == 2
+        assert infer_calls[0]["auth"] == "Bearer in-sandbox"
+        assert isinstance(infer_calls[0]["body"]["messages"][-1]["content"], list)
+        assert isinstance(infer_calls[1]["body"]["messages"][-1]["content"], str)
+
+        # Verify exhausted 429 concurrency_limited surfaces human-readable message after 4 attempts
+        mock_b3iq.state.reset()
+        mock_b3iq.state.scrape_failures = [
+            (429, {"error": {"code": "concurrency_limited", "message": "max concurrent"}}),
+            (429, {"error": {"code": "concurrency_limited", "message": "max concurrent"}}),
+            (429, {"error": {"code": "concurrency_limited", "message": "max concurrent"}}),
+            (429, {"error": {"code": "concurrency_limited", "message": "max concurrent"}}),
+        ]
+        r2 = client.post("/api/audits", json={"url": "https://b3iq.org/pricing", "include_video": False})
+        failed = _wait_for_audit(client, r2.json()["id"])
+        assert failed["status"] == "failed"
+        assert "concurrency limit" in failed["error"]["message"].lower()
+        assert len([req for req in mock_b3iq.state.requests if req["path"] == "/v1/vision/scrape"]) == 4
+
+        # Verify 400 is NEVER retried
+        mock_b3iq.state.reset()
+        mock_b3iq.state.scrape_http_error = 400
+        r3 = client.post("/api/audits", json={"url": "https://b3iq.org/bad", "include_video": False})
+        failed400 = _wait_for_audit(client, r3.json()["id"])
+        assert failed400["status"] == "failed"
+        assert len([req for req in mock_b3iq.state.requests if req["path"] == "/v1/vision/scrape"]) == 1
+
+
+def test_delete_active_audit_cancels_cleanly_without_fk_error(
+    test_client: TestClient,
+    mock_b3iq: _MockB3IQServer,
+) -> None:
+    mock_b3iq.state.scrape_delay_s = 0.25
+    r = test_client.post("/api/audits", json={"url": "https://b3iq.org/slow", "include_video": False})
+    assert r.status_code == 202
+    audit_id = r.json()["id"]
+    del_resp = test_client.delete(f"/api/audits/{audit_id}")
+    assert del_resp.status_code == 200
+    assert del_resp.json()["deleted"] is True
+    assert test_client.get(f"/api/audits/{audit_id}").status_code == 404
+

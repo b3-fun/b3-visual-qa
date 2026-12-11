@@ -107,5 +107,5 @@
   <text x="20" y="284" fill="#71717a" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">BUILD: base · requirements.txt</text>
   <text x="266" y="284" fill="#71717a" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">VOLUME: audits (/data)</text>
   <text x="470" y="284" fill="#71717a" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">EVAL: audit-schema (/api/eval)</text>
-  <text x="722" y="284" fill="#71717a" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">MEDIA: usercontent.b3os.org</text>
+  <text x="722" y="284" fill="#71717a" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">MEDIA: usercontent.b3iq.org</text>
 </svg>

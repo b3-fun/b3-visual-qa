@@ -149,6 +149,10 @@ def create_app(
             headers={"Cache-Control": "private, no-cache"},
         )
 
+    @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+    async def serve_favicon() -> Response:
+        return Response(status_code=204)
+
     @app.get("/app.js")
     async def serve_script() -> FileResponse:
         return FileResponse(
@@ -263,10 +267,10 @@ def create_app(
 
     @app.delete("/api/audits/{audit_id}")
     async def delete_audit(audit_id: str) -> dict[str, Any]:
-        pipeline.cancel_audit(audit_id)
-        deleted = store.delete_audit(audit_id)
-        if not deleted:
+        if store.get_audit(audit_id) is None:
             raise HTTPException(status_code=404, detail={"code": "not_found", "message": f"Audit {audit_id} not found"})
+        await pipeline.cancel_audit_async(audit_id)
+        store.delete_audit(audit_id)
         return {"deleted": True, "id": audit_id}
 
     # ------------------------------------------------------------------

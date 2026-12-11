@@ -24,6 +24,8 @@
     activeMediaTab: "desktop",
     sevFilter: "All",
     launcherOpen: false,
+    launching: false,
+    health: { ok: true, demoMode: false, offline: false },
     eventSource: null,
     pollTimer: null,
     toastTimer: null,
@@ -84,6 +86,8 @@
     kpiPassedSub: $("kpi-passed-sub"),
 
     mediaPlaceholder: $("media-placeholder"),
+    mediaPlaceholderTitle: $("media-placeholder-title"),
+    mediaPlaceholderText: $("media-placeholder-text"),
     desktopFrame: $("desktop-frame"),
     desktopImg: $("desktop-img"),
     mobileFrame: $("mobile-frame"),
@@ -268,23 +272,49 @@
   // Health & Sidebar History
   // --------------------------------------------------------------------------
 
+  function syncHealthStatusPill() {
+    if (state.health.offline) {
+      el.healthStatus.dataset.tone = "error";
+      el.healthText.textContent = "Offline";
+      return;
+    }
+    if (!state.health.ok) {
+      el.healthStatus.dataset.tone = "error";
+      el.healthText.textContent = "Degraded";
+      return;
+    }
+    const a = state.activeAudit;
+    if (a && (a.status === "queued" || a.status === "running")) {
+      el.healthStatus.dataset.tone = "warning";
+      el.healthText.textContent = "Running";
+      return;
+    }
+    if (a && a.status === "failed") {
+      el.healthStatus.dataset.tone = "error";
+      el.healthText.textContent = "Failed";
+      return;
+    }
+    if (state.health.demoMode) {
+      el.healthStatus.dataset.tone = "warning";
+      el.healthText.textContent = "Demo";
+      return;
+    }
+    el.healthStatus.dataset.tone = "live";
+    el.healthText.textContent = "Ready";
+  }
+
   async function refreshHealth() {
     try {
       const data = await apiJson("./healthz");
-      if (data.demo_mode) {
-        el.healthStatus.dataset.tone = "warning";
-        el.healthText.textContent = "Demo";
-      } else if (data.ok) {
-        el.healthStatus.dataset.tone = "live";
-        el.healthText.textContent = "Ready";
-      } else {
-        el.healthStatus.dataset.tone = "error";
-        el.healthText.textContent = "Degraded";
-      }
+      state.health = {
+        ok: Boolean(data.ok),
+        demoMode: Boolean(data.demo_mode),
+        offline: false,
+      };
     } catch {
-      el.healthStatus.dataset.tone = "error";
-      el.healthText.textContent = "Offline";
+      state.health = { ok: false, demoMode: false, offline: true };
     }
+    syncHealthStatusPill();
   }
 
   async function refreshHistory(selectFirstIfEmpty = false) {
@@ -379,8 +409,11 @@
   }
 
   async function launchAudit(url, goal, includeVideo, stealth) {
+    if (state.launching) return;
+    state.launching = true;
     el.formError.hidden = true;
     el.launchBtn.disabled = true;
+    el.rerunBtn.disabled = true;
     el.launchSpinner.hidden = false;
     el.launchPlayIcon.hidden = true;
     el.launchBtnText.textContent = "Launching...";
@@ -403,10 +436,16 @@
       connectStream(created.id);
       el.rail.classList.remove("is-open");
     } catch (err) {
-      el.formError.textContent = err.message || "Failed to start Visual QA audit.";
+      const msg = err.message || "Failed to start Visual QA audit.";
+      el.formError.textContent = msg;
       el.formError.hidden = false;
+      if (!state.launcherOpen || el.launcherCard.hidden) {
+        showToast(`Audit failed to start: ${msg}`);
+      }
     } finally {
+      state.launching = false;
       el.launchBtn.disabled = false;
+      el.rerunBtn.disabled = false;
       el.launchSpinner.hidden = true;
       el.launchPlayIcon.hidden = false;
       el.launchBtnText.textContent = "Run visual QA";
@@ -447,6 +486,7 @@
       if (data.event_type === "stage_started") {
         state.activeAudit.current_stage = data.stage;
         state.activeAudit.status = "running";
+        syncHealthStatusPill();
         renderStepper();
       } else if (data.event_type === "stage_completed") {
         if (data.payload?.duration_ms != null) {
@@ -517,6 +557,7 @@
   function renderActiveAudit() {
     const a = state.activeAudit;
     syncLauncherVisibility();
+    syncHealthStatusPill();
 
     if (!a) {
       el.auditDomainTitle.textContent = "New audit";
@@ -571,14 +612,19 @@
 
     const currentIdx = STAGE_ORDER.indexOf(a.current_stage);
     const stagesTelemetry = a.telemetry?.stages || {};
+    let failedStage = a.error?.stage;
+    if (a.status === "failed" && !STAGE_ORDER.includes(failedStage)) {
+      failedStage =
+        STAGE_ORDER.find((s) => stagesTelemetry[`${s}_ms`] == null) ||
+        STAGE_ORDER[STAGE_ORDER.length - 1];
+    }
 
     document.querySelectorAll("#stepper-rail .step-node").forEach((node) => {
       const step = node.dataset.step;
       const idx = STAGE_ORDER.indexOf(step);
       let stateVal = "pending";
       if (a.status === "failed") {
-        const errStage = a.error?.stage;
-        if (step === errStage) stateVal = "failed";
+        if (step === failedStage) stateVal = "failed";
         else if (stagesTelemetry[`${step}_ms`] != null) stateVal = "done";
       } else if (idx < currentIdx) {
         stateVal = "done";
@@ -656,6 +702,9 @@
     const counts = a.counts || { Blocker: 0, Major: 0, Minor: 0, Pass: 0 };
     const diff = a.regression_diff;
 
+    const isFailedNoScore = score === null && a.status === "failed";
+    const isPendingScore = score === null && a.status !== "failed";
+
     if (score !== null) {
       el.kpiGrade.textContent = `Grade ${a.grade || "—"}`;
       let subText = `${score} / 100`;
@@ -668,29 +717,59 @@
       }
       el.kpiScoreSub.textContent = subText;
       el.kpiScoreSub.className = subCls;
+    } else if (isFailedNoScore) {
+      el.kpiGrade.textContent = "Failed";
+      el.kpiScoreSub.textContent = a.error?.stage ? `Stopped at ${a.error.stage}` : "Audit failed";
+      el.kpiScoreSub.className = "kpi-sub";
     } else {
-      el.kpiGrade.textContent = a.status === "failed" ? "Failed" : "Auditing";
+      el.kpiGrade.textContent = "Auditing";
       el.kpiScoreSub.textContent = "Evaluating DOM & renders";
       el.kpiScoreSub.className = "kpi-sub";
     }
 
-    const blockers = counts.Blocker || 0;
-    el.kpiBlockersLabel.textContent = blockers === 1 ? "Blocker" : "Blockers";
-    el.kpiBlockers.textContent = String(blockers);
-    el.kpiBlockers.className = `b3-kpi ${blockers > 0 ? "tone-danger" : "tone-live"}`;
-    el.kpiBlockersSub.textContent = blockers > 0 ? "Release blocking" : "None detected";
+    if (isFailedNoScore) {
+      el.kpiBlockersLabel.textContent = "Blockers";
+      el.kpiBlockers.textContent = "—";
+      el.kpiBlockers.className = "b3-kpi tone-muted";
+      el.kpiBlockersSub.textContent = "Not evaluated";
 
-    const majors = counts.Major || 0;
-    const minors = counts.Minor || 0;
-    const warnings = majors + minors;
-    el.kpiWarnings.textContent = String(warnings);
-    // Warm amber if majors exist, neutral muted ink otherwise — NEVER brand blue
-    el.kpiWarnings.className = `b3-kpi ${majors > 0 ? "tone-warn" : warnings > 0 ? "tone-muted" : ""}`.trim();
-    el.kpiWarningsSub.textContent = `${majors} major · ${minors} minor`;
+      el.kpiWarnings.textContent = "—";
+      el.kpiWarnings.className = "b3-kpi tone-muted";
+      el.kpiWarningsSub.textContent = "Audit did not complete";
 
-    const passed = counts.Pass || 0;
-    el.kpiPassed.textContent = String(passed);
-    el.kpiPassedSub.textContent = "DOM & visual checks";
+      el.kpiPassed.textContent = "—";
+      el.kpiPassedSub.textContent = "Not evaluated";
+    } else if (isPendingScore) {
+      el.kpiBlockersLabel.textContent = "Blockers";
+      el.kpiBlockers.textContent = "—";
+      el.kpiBlockers.className = "b3-kpi tone-muted";
+      el.kpiBlockersSub.textContent = "Pending static checks";
+
+      el.kpiWarnings.textContent = "—";
+      el.kpiWarnings.className = "b3-kpi tone-muted";
+      el.kpiWarningsSub.textContent = "Evaluating...";
+
+      el.kpiPassed.textContent = "—";
+      el.kpiPassedSub.textContent = "Pending static checks";
+    } else {
+      const blockers = counts.Blocker || 0;
+      el.kpiBlockersLabel.textContent = blockers === 1 ? "Blocker" : "Blockers";
+      el.kpiBlockers.textContent = String(blockers);
+      el.kpiBlockers.className = `b3-kpi ${blockers > 0 ? "tone-danger" : "tone-live"}`;
+      el.kpiBlockersSub.textContent = blockers > 0 ? "Release blocking" : "None detected";
+
+      const majors = counts.Major || 0;
+      const minors = counts.Minor || 0;
+      const warnings = majors + minors;
+      el.kpiWarnings.textContent = String(warnings);
+      // Warm amber if majors exist, neutral muted ink otherwise — NEVER brand blue
+      el.kpiWarnings.className = `b3-kpi ${majors > 0 ? "tone-warn" : warnings > 0 ? "tone-muted" : ""}`.trim();
+      el.kpiWarningsSub.textContent = `${majors} major · ${minors} minor`;
+
+      const passed = counts.Pass || 0;
+      el.kpiPassed.textContent = String(passed);
+      el.kpiPassedSub.textContent = "DOM & visual checks";
+    }
 
     // Crisp 1-line muted verdict in Findings pane; full notes + diff in Notes dialog
     el.auditSummaryLine.textContent = formatVerdictLine(a, counts);
@@ -752,6 +831,12 @@
     el.openArtifactLink.hidden = true;
     el.expandMediaBtn.hidden = true;
 
+    const showPlaceholder = (title, message) => {
+      if (el.mediaPlaceholderTitle) el.mediaPlaceholderTitle.textContent = title;
+      if (el.mediaPlaceholderText) el.mediaPlaceholderText.textContent = message;
+      el.mediaPlaceholder.hidden = false;
+    };
+
     if (state.activeMediaTab === "desktop") {
       if (desktop?.url) {
         el.desktopFrame.hidden = false;
@@ -764,7 +849,14 @@
           ? `${desktop.width || 1440}×${desktop.height || 900} · ${sizePart}`
           : `${desktop.width || 1440}×${desktop.height || 900}`;
       } else {
-        el.mediaPlaceholder.hidden = false;
+        showPlaceholder(
+          a.status === "failed" ? "Capture unavailable" : "Render capture",
+          a.status === "failed"
+            ? "Audit failed before desktop screenshot could be captured."
+            : a.status === "completed"
+            ? "No desktop screenshot was captured for this audit."
+            : "Waiting for browser screenshot..."
+        );
         el.stageMetaFooter.textContent = a.status === "failed" ? "1440×900 · Unavailable" : "1440×900 · Capturing…";
       }
     } else if (state.activeMediaTab === "mobile") {
@@ -779,7 +871,14 @@
           ? `${mobile.width || 390}×${mobile.height || 844} · ${sizePart}`
           : `${mobile.width || 390}×${mobile.height || 844}`;
       } else {
-        el.mediaPlaceholder.hidden = false;
+        showPlaceholder(
+          a.status === "failed" ? "Capture unavailable" : "Render capture",
+          a.status === "failed"
+            ? "Audit failed before mobile screenshot could be captured."
+            : a.status === "completed"
+            ? "No mobile screenshot was captured for this audit."
+            : "Waiting for browser screenshot..."
+        );
         el.stageMetaFooter.textContent = a.status === "failed" ? "390×844 · Unavailable" : "390×844 · Capturing…";
       }
     } else {
@@ -789,10 +888,16 @@
         el.videoMediaWrap.hidden = false;
         if (el.reproVideo.src !== video.mp4_url) {
           el.reproVideo.src = video.mp4_url;
-          if (video.poster_url) el.reproVideo.poster = video.poster_url;
+        }
+        if (video.poster_url) {
+          el.reproVideo.poster = video.poster_url;
+        } else {
+          el.reproVideo.removeAttribute("poster");
         }
         if (video.vtt_url) {
           el.reproVtt.src = video.vtt_url;
+        } else {
+          el.reproVtt.removeAttribute("src");
         }
         if (video.gif_url) {
           el.openGifLink.href = video.gif_url;
@@ -803,11 +908,21 @@
         el.stageMetaFooter.textContent =
           typeof video.duration_s === "number" ? `MP4 · ${video.duration_s.toFixed(1)}s · H.264` : "MP4 · Ready";
       } else {
+        if (el.reproVideo.getAttribute("src")) {
+          el.reproVideo.pause();
+          el.reproVideo.removeAttribute("src");
+          el.reproVideo.load();
+        }
+        el.reproVideo.removeAttribute("poster");
+        el.reproVtt.removeAttribute("src");
         el.videoMediaWrap.hidden = true;
         el.videoStatusBox.hidden = false;
         if (!video.enabled || video.status === "skipped") {
           el.videoStatusCode.textContent = "Video skipped";
           el.videoStatusMsg.textContent = "MP4 walkthrough was disabled for this run. Enable it in New audit to record a clip.";
+        } else if (a.status === "failed" && (!video.status || video.status === "pending")) {
+          el.videoStatusCode.textContent = "Video unavailable";
+          el.videoStatusMsg.textContent = "Audit failed before walkthrough video capture started.";
         } else if (video.status === "failed" || video.status === "timed_out" || video.status === "canceled") {
           el.videoStatusCode.textContent = `Video ${video.status}`;
           el.videoStatusMsg.textContent = video.error || "Walkthrough video could not be rendered for this page.";
@@ -819,7 +934,7 @@
           const q = video.queue_position ? ` (queue #${video.queue_position})` : "";
           el.videoStatusMsg.textContent = `Planning and encoding walkthrough clip${q}...`;
         }
-        el.stageMetaFooter.textContent = `MP4 · ${video.status || "Pending"}`;
+        el.stageMetaFooter.textContent = `MP4 · ${a.status === "failed" && video.status === "pending" ? "Unavailable" : video.status || "Pending"}`;
       }
 
       const beats = video.planned_beats || [];
@@ -977,7 +1092,7 @@
   }
 
   async function openRoutineModal() {
-    el.routineUrlInput.value = el.urlInput.value.trim() || state.activeAudit?.url || "https://demo.b3os.io/";
+    el.routineUrlInput.value = el.urlInput.value.trim() || state.activeAudit?.url || "https://b3iq.org/";
     el.routineDialog.showModal();
     if (!state.routineLoaded) {
       try {
@@ -996,8 +1111,17 @@
     if (!a) return;
     let md = a.issue_markdown;
     if (!md) {
-      const res = await fetch(`./api/audits/${encodeURIComponent(a.id)}/report.md`);
-      md = await res.text();
+      try {
+        const res = await fetch(`./api/audits/${encodeURIComponent(a.id)}/report.md`);
+        if (!res.ok) {
+          showToast(`Could not load report (HTTP ${res.status})`);
+          return;
+        }
+        md = await res.text();
+      } catch (err) {
+        showToast(`Could not load report: ${err.message || "network error"}`);
+        return;
+      }
     }
     try {
       await navigator.clipboard.writeText(md);
@@ -1127,6 +1251,7 @@
     });
 
     el.historyList.addEventListener("keydown", (e) => {
+      if (e.target.closest(".history-del")) return;
       if (e.key === "Enter" || e.key === " ") {
         const item = e.target.closest("[data-audit-id]");
         if (item) {
@@ -1158,6 +1283,34 @@
     el.desktopImg.addEventListener("click", openLightbox);
     el.mobileImg.addEventListener("click", openLightbox);
 
+    const handleShotError = (tabName, frameEl, dimsLabel) => {
+      if (state.activeMediaTab !== tabName) return;
+      frameEl.hidden = true;
+      el.expandMediaBtn.hidden = true;
+      if (el.mediaPlaceholderTitle) el.mediaPlaceholderTitle.textContent = "Screenshot unavailable";
+      if (el.mediaPlaceholderText) {
+        el.mediaPlaceholderText.textContent =
+          "The signed screenshot URL expired or could not be loaded. Click Re-run to capture a fresh screenshot.";
+      }
+      el.mediaPlaceholder.hidden = false;
+      el.stageMetaFooter.textContent = `${dimsLabel} · Expired / load failed`;
+    };
+    el.desktopImg.addEventListener("error", () => handleShotError("desktop", el.desktopFrame, "1440×900"));
+    el.mobileImg.addEventListener("error", () => handleShotError("mobile", el.mobileFrame, "390×844"));
+    el.lightboxImg.addEventListener("error", () => {
+      if (el.lightboxDialog.open) el.lightboxDialog.close();
+      showToast("Screenshot URL expired or could not be loaded — click Re-run to recapture");
+    });
+    el.reproVideo.addEventListener("error", () => {
+      if (!el.reproVideo.getAttribute("src")) return;
+      el.videoMediaWrap.hidden = true;
+      el.videoStatusBox.hidden = false;
+      el.videoStatusCode.textContent = "Video unavailable";
+      el.videoStatusMsg.textContent =
+        "The signed MP4 URL expired or could not be played. Click Re-run to capture a fresh clip.";
+      el.stageMetaFooter.textContent = "MP4 · Load failed";
+    });
+
     document.querySelectorAll("[data-sev-filter]").forEach((btn) => {
       btn.addEventListener("click", () => setSeverityFilter(btn.dataset.sevFilter));
     });
@@ -1184,7 +1337,7 @@
       a.href = url;
       a.download = `visual-qa-${state.activeAudit.id}.json`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
 
     el.openNotesBtn.addEventListener("click", () => {
