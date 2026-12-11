@@ -980,6 +980,10 @@ code, pre, kbd, .mono-meta {
 }
 .text-link:hover { text-decoration: underline; }
 
+[hidden] {
+  display: none !important;
+}
+
 .stage-viewport {
   position: relative;
   min-height: 360px;
