@@ -33,10 +33,7 @@
               </g>
             </svg>
           </span>
-          <div>
-            <div class="brand-name">Visual QA</div>
-            <div class="brand-sub">Browser audit studio</div>
-          </div>
+          <div class="brand-name">Visual QA</div>
         </div>
         <button type="button" class="b3-btn b3-btn-raised mobile-only" data-icon data-size="sm" id="close-rail-btn" aria-label="Close history panel">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -46,7 +43,7 @@
       </div>
 
       <div class="rail-cta">
-        <button type="button" class="b3-btn b3-btn-raised btn-full" id="rail-new-audit-btn">
+        <button type="button" class="b3-btn b3-btn-raised btn-full" data-size="sm" id="rail-new-audit-btn">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 5v14"/><path d="M5 12h14"/>
           </svg>
@@ -56,7 +53,7 @@
 
       <div class="rail-search">
         <label class="sr-only" for="history-filter">Filter audits</label>
-        <input class="b3-sunken" id="history-filter" type="search" placeholder="Filter audits..." autocomplete="off">
+        <input class="b3-input b3-sunken" data-size="sm" id="history-filter" type="search" placeholder="Filter audits..." autocomplete="off">
       </div>
 
       <div class="rail-section-label">
@@ -67,26 +64,33 @@
       <nav class="history-list" id="history-list" aria-label="Previous visual QA audits">
         <div class="history-empty">No audits recorded yet.</div>
       </nav>
-
-      <div class="rail-footer" id="health-strip">
-        <span class="b3-live-dot" id="health-dot" data-state="loading" aria-hidden="true"></span>
-        <span class="status-text" id="health-text">Connecting...</span>
-      </div>
     </aside>
 
     <!-- Primary Workspace -->
     <main class="workspace" id="main-workspace">
-      <!-- Slim Top Utility Bar -->
-      <div class="workspace-utility-bar">
-        <div class="utility-left">
+      <!-- Unified 52px Main Topbar (strict 32px / 8px control rhythm) -->
+      <header class="b3-topbar workspace-topbar">
+        <div class="b3-topbar-left topbar-left">
           <button type="button" class="b3-btn b3-btn-raised mobile-only" data-icon data-size="sm" id="open-rail-btn" aria-label="Open audit history">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/>
             </svg>
           </button>
-          <span class="b3-label" id="utility-context">Visual QA Studio</span>
+          <h1 class="topbar-domain-title" id="audit-domain-title">New audit</h1>
+          <a class="domain-ext-link" id="audit-target-link" href="#" target="_blank" rel="noopener noreferrer" aria-label="Open audited URL in new tab" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+            </svg>
+          </a>
+          <span class="topbar-meta tabular-nums" id="audit-meta-inline" hidden>HTTP 200</span>
         </div>
-        <div class="utility-right">
+
+        <div class="b3-topbar-right topbar-right">
+          <span class="b3-status-inline" id="health-status" data-tone="live" role="status">
+            <span class="b3-live-dot" id="health-dot" aria-hidden="true"></span>
+            <span id="health-text">Ready</span>
+          </span>
+          <span class="b3-vdiv" aria-hidden="true"></span>
           <button type="button" class="b3-btn b3-btn-raised" data-size="sm" id="open-routine-btn">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
@@ -99,6 +103,12 @@
             </svg>
             <span>Trace</span>
           </button>
+          <button type="button" class="b3-btn b3-btn-brand" data-size="sm" id="rerun-btn" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>
+            </svg>
+            <span>Re-run</span>
+          </button>
           <button type="button" class="b3-btn b3-btn-raised" data-icon data-size="sm" id="theme-toggle-btn" aria-label="Toggle color theme" title="Toggle light/dark theme">
             <svg class="theme-icon-dark" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
@@ -107,44 +117,6 @@
               <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
             </svg>
           </button>
-        </div>
-      </div>
-
-      <!-- Active Audit Page Header (reclaims ~240px above the fold when viewing completed audits!) -->
-      <header class="audit-page-header" id="audit-page-header" hidden>
-        <div class="page-header-row">
-          <div class="page-header-main">
-            <div class="page-title-line">
-              <h1 class="b3-title" id="audit-domain-title">—</h1>
-              <a class="domain-ext-link" id="audit-target-link" href="#" target="_blank" rel="noopener noreferrer" aria-label="Open audited URL in new tab">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-                </svg>
-              </a>
-              <span class="b3-pill tabular-nums" data-tone="quiet" id="audit-http-pill">HTTP 200</span>
-            </div>
-            <p class="page-lead" id="audit-page-lead">Desktop 1440×900 · Mobile 390×844 · Baseline run</p>
-          </div>
-          <div class="page-header-actions">
-            <button type="button" class="b3-btn b3-btn-brand" id="rerun-btn">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>
-              </svg>
-              <span>Re-run audit</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Compact Verified Line (replaces 4-box pipeline stepper when completed) -->
-        <div class="verified-line" id="completed-verified-line" hidden>
-          <div class="verified-left">
-            <span class="verified-check-ico" aria-hidden="true">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>
-              </svg>
-            </span>
-            <span class="verified-label" id="verified-line-text">4/4 stages complete</span>
-          </div>
         </div>
       </header>
 
@@ -167,7 +139,7 @@
               <div class="field-group">
                 <label for="url-input">Target URL</label>
                 <input
-                  class="b3-sunken"
+                  class="b3-input b3-sunken"
                   id="url-input"
                   name="url"
                   type="url"
@@ -180,7 +152,7 @@
               <div class="field-group">
                 <label for="goal-input">Walkthrough goal <span class="label-opt">(optional)</span></label>
                 <input
-                  class="b3-sunken"
+                  class="b3-input b3-sunken"
                   id="goal-input"
                   name="goal"
                   type="text"
@@ -299,34 +271,34 @@
           <div class="kpi-cell">
             <span class="b3-label">Visual score</span>
             <div class="b3-kpi" id="kpi-grade">—</div>
-            <span class="kpi-sub" id="kpi-score-sub">Auditing page...</span>
+            <span class="kpi-sub tabular-nums" id="kpi-score-sub">Auditing page...</span>
           </div>
           <button type="button" class="kpi-cell kpi-filter-btn" data-quick-sev="Blocker">
-            <span class="b3-label">Blockers</span>
+            <span class="b3-label" id="kpi-blockers-label">Blockers</span>
             <div class="b3-kpi" id="kpi-blockers">0</div>
             <span class="kpi-sub" id="kpi-blockers-sub">None detected</span>
           </button>
           <button type="button" class="kpi-cell kpi-filter-btn" data-quick-sev="Warnings">
             <span class="b3-label">Warnings</span>
             <div class="b3-kpi" id="kpi-warnings">0</div>
-            <span class="kpi-sub" id="kpi-warnings-sub">0 major · 0 minor</span>
+            <span class="kpi-sub tabular-nums" id="kpi-warnings-sub">0 major · 0 minor</span>
           </button>
           <button type="button" class="kpi-cell kpi-filter-btn" data-quick-sev="Pass">
-            <span class="b3-label">Passed checks</span>
+            <span class="b3-label">Passed</span>
             <div class="b3-kpi" id="kpi-passed">0</div>
-            <span class="kpi-sub" id="kpi-passed-sub">Static &amp; DOM checks</span>
+            <span class="kpi-sub" id="kpi-passed-sub">DOM &amp; visual checks</span>
           </button>
         </section>
 
-        <!-- Two-Column Inspector: Left Screenshot Viewer | Right Structured Findings -->
+        <!-- 50/50 Inspector: Left Preview | Right Findings -->
         <section class="inspector-grid" aria-label="Captured media and findings">
-          <!-- Left OvCard: Captured Media Stage -->
+          <!-- Left OvCard: Captured Media Preview -->
           <section class="b3-card" data-kind="box" id="media-stage">
             <div class="b3-panel-head stage-head">
-              <div class="b3-seg" role="tablist" aria-label="Captured media views">
-                <button type="button" role="tab" aria-selected="true" data-media-tab="desktop" id="tab-desktop" title="Desktop 1440×900">Desktop</button>
+              <div class="b3-tabs" role="tablist" aria-label="Captured media views">
+                <button type="button" role="tab" aria-selected="true" class="active" data-media-tab="desktop" id="tab-desktop" title="Desktop 1440×900">Desktop</button>
                 <button type="button" role="tab" aria-selected="false" data-media-tab="mobile" id="tab-mobile" title="Mobile 390×844">Mobile</button>
-                <button type="button" role="tab" aria-selected="false" data-media-tab="video" id="tab-video" title="Playable MP4 walkthrough clip">MP4 clip</button>
+                <button type="button" role="tab" aria-selected="false" data-media-tab="video" id="tab-video" title="Playable MP4 walkthrough clip">MP4</button>
               </div>
               <div class="stage-toolbar-right">
                 <a class="b3-btn b3-btn-raised" data-size="xs" id="open-gif-link" href="#" target="_blank" rel="noopener noreferrer" title="Open animated GIF" hidden>
@@ -355,11 +327,15 @@
                 </div>
 
                 <figure class="shot-frame" id="desktop-frame" hidden>
-                  <img id="desktop-img" alt="Desktop 1440 by 900 screenshot of audited page">
+                  <div class="b3-media-frame shot-media-wrap">
+                    <img id="desktop-img" alt="Desktop 1440 by 900 screenshot of audited page">
+                  </div>
                 </figure>
 
                 <figure class="shot-frame shot-frame-mobile" id="mobile-frame" hidden>
-                  <img id="mobile-img" alt="Mobile 390 by 844 screenshot of audited page">
+                  <div class="b3-media-frame shot-media-wrap">
+                    <img id="mobile-img" alt="Mobile 390 by 844 screenshot of audited page">
+                  </div>
                 </figure>
 
                 <div class="video-frame" id="video-frame" hidden>
@@ -367,80 +343,83 @@
                     <div class="b3-group-label" id="video-status-code">Video render</div>
                     <div class="placeholder-text" id="video-status-msg">Queueing walkthrough video...</div>
                   </div>
-                  <video id="repro-video" controls playsinline preload="metadata" hidden>
-                    <track id="repro-vtt" kind="captions" srclang="en" label="English" default>
-                  </video>
+                  <div class="b3-media-frame video-media-wrap" id="video-media-wrap" hidden>
+                    <video id="repro-video" controls playsinline preload="metadata">
+                      <track id="repro-vtt" kind="captions" srclang="en" label="English" default>
+                    </video>
+                  </div>
                   <div class="beats-strip" id="beats-strip" hidden></div>
                 </div>
               </div>
 
               <div class="stage-caption">
-                <span class="b3-label" id="stage-meta-left">—</span>
-                <span class="b3-label tabular-nums" id="stage-meta-right">—</span>
+                <span class="b3-label tabular-nums" id="stage-meta-footer">—</span>
               </div>
             </div>
           </section>
 
-          <!-- Right OvCard: Structured Findings List & Summary -->
+          <!-- Right OvCard: Structured Findings List -->
           <section class="b3-card" data-kind="box" aria-label="Audit findings and triage">
             <div class="b3-panel-head findings-head">
               <div class="findings-head-left">
                 <h2 class="b3-heading" id="findings-heading">Findings</h2>
-                <span class="b3-pill tabular-nums" data-tone="quiet" id="findings-visible-count">0</span>
+                <span class="b3-count" id="findings-visible-count">0</span>
               </div>
               <div class="findings-head-actions">
-                <button type="button" class="b3-btn b3-btn-raised" data-size="xs" id="copy-issue-btn" title="Copy GitHub issue Markdown">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
-                  </svg>
-                  <span id="copy-issue-label">Copy</span>
-                </button>
-                <a class="b3-btn b3-btn-raised" data-size="xs" id="download-md-link" href="#" download title="Download Markdown report">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
-                  </svg>
-                  <span>.md</span>
-                </a>
-                <button type="button" class="b3-btn b3-btn-raised" data-size="xs" id="export-json-btn" title="Export JSON report">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>
-                  </svg>
-                  <span>JSON</span>
-                </button>
+                <details class="b3-menu" id="export-menu">
+                  <summary class="b3-btn b3-btn-raised" data-size="sm" aria-haspopup="menu">
+                    <span>Export</span>
+                    <svg class="menu-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>
+                    </svg>
+                  </summary>
+                  <div class="b3-menu-panel" role="menu" aria-label="Export and review notes">
+                    <button type="button" class="b3-menu-item" id="copy-issue-btn" role="menuitem">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+                      </svg>
+                      <span id="copy-issue-label">Copy summary</span>
+                    </button>
+                    <a class="b3-menu-item" id="download-md-link" href="#" download role="menuitem">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
+                      </svg>
+                      <span>Export .md</span>
+                    </a>
+                    <button type="button" class="b3-menu-item" id="export-json-btn" role="menuitem">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>
+                      </svg>
+                      <span>Export JSON</span>
+                    </button>
+                    <hr class="menu-sep" aria-hidden="true">
+                    <button type="button" class="b3-menu-item" id="open-notes-btn" role="menuitem">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="8" x2="16" y1="13" y2="13"/><line x1="8" x2="13" y1="17" y2="17"/>
+                      </svg>
+                      <span>Notes</span>
+                    </button>
+                  </div>
+                </details>
               </div>
             </div>
 
             <div class="b3-card-body findings-body">
-              <!-- Concise Collapsible Review Summary & Regression Breakdown -->
-              <details class="review-summary-box" id="review-summary-box">
-                <summary class="review-summary-trigger">
-                  <span class="review-summary-preview" id="audit-summary">Waiting for synthesis...</span>
-                  <span class="b3-label review-more-hint">Notes</span>
-                </summary>
-                <div class="review-summary-expanded">
-                  <p class="summary-full-text" id="audit-summary-full"></p>
-                  <div class="design-notes-wrap" id="design-notes-wrap" hidden>
-                    <span class="b3-group-label">Design review notes</span>
-                    <p class="design-notes-text" id="audit-design-notes"></p>
-                  </div>
-                  <div class="diff-columns" id="diff-columns" hidden></div>
-                </div>
-              </details>
+              <!-- Crisp 1-line muted summary -->
+              <p class="findings-verdict tabular-nums" id="audit-summary-line">Waiting for synthesis...</p>
 
-              <!-- Filter Bar -->
+              <!-- Clean 32px Filter Tabs -->
               <div class="findings-filter-bar">
-                <div class="b3-seg" role="group" aria-label="Filter findings by severity">
-                  <button type="button" class="filter-pill active" data-sev-filter="All">All</button>
-                  <button type="button" class="filter-pill" data-sev-filter="Blocker">Blocker</button>
-                  <button type="button" class="filter-pill" data-sev-filter="Major">Major</button>
-                  <button type="button" class="filter-pill" data-sev-filter="Minor">Minor</button>
-                  <button type="button" class="filter-pill" data-sev-filter="Pass">Pass</button>
+                <div class="b3-tabs" role="tablist" aria-label="Filter findings by severity">
+                  <button type="button" role="tab" aria-selected="true" class="filter-pill active" data-sev-filter="All">All</button>
+                  <button type="button" role="tab" aria-selected="false" class="filter-pill" data-sev-filter="Blocker">Blocker</button>
+                  <button type="button" role="tab" aria-selected="false" class="filter-pill" data-sev-filter="Major">Major</button>
+                  <button type="button" role="tab" aria-selected="false" class="filter-pill" data-sev-filter="Minor">Minor</button>
+                  <button type="button" role="tab" aria-selected="false" class="filter-pill" data-sev-filter="Pass">Pass</button>
                 </div>
-                <label class="sr-only" for="findings-search">Search findings</label>
-                <input class="b3-sunken findings-search-input" id="findings-search" type="search" placeholder="Search findings..." autocomplete="off">
               </div>
 
-              <!-- Structured B3IQ Alerts-style Hairline Finding Rows -->
+              <!-- Structured B3IQ Alerts-Style Hairline Finding Rows -->
               <ul class="b3-rows findings-list" id="findings-list" aria-label="Prioritized audit findings">
                 <li class="finding-empty">No findings loaded yet.</li>
               </ul>
@@ -451,7 +430,35 @@
     </main>
   </div>
 
-  <!-- Native Dialog: Trace & Telemetry Inspector (holds raw audit IDs, latencies & SSE events) -->
+  <!-- Native Dialog: Review Notes & Regression Breakdown -->
+  <dialog id="notes-dialog" class="modal-shell" aria-labelledby="notes-dialog-title" closedby="any">
+    <div class="modal-header">
+      <div>
+        <h2 class="b3-heading" id="notes-dialog-title">Review notes &amp; summary</h2>
+        <span class="b3-label" id="notes-dialog-sub">AI triage synthesis and baseline comparison</span>
+      </div>
+      <form method="dialog">
+        <button type="submit" class="b3-btn b3-btn-raised" data-icon data-size="xs" aria-label="Close review notes">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+          </svg>
+        </button>
+      </form>
+    </div>
+    <div class="modal-body">
+      <div class="notes-section">
+        <span class="b3-group-label">Summary</span>
+        <p class="summary-full-text" id="audit-summary-full"></p>
+      </div>
+      <div class="design-notes-wrap" id="design-notes-wrap" hidden>
+        <span class="b3-group-label">Design review notes</span>
+        <p class="design-notes-text" id="audit-design-notes"></p>
+      </div>
+      <div class="diff-columns" id="diff-columns" hidden></div>
+    </div>
+  </dialog>
+
+  <!-- Native Dialog: Trace & Telemetry Inspector -->
   <dialog id="trace-dialog" class="modal-shell" aria-labelledby="trace-dialog-title" closedby="any">
     <div class="modal-header">
       <div>
@@ -492,7 +499,7 @@
       </p>
       <form class="routine-run-form" id="routine-run-form">
         <label class="sr-only" for="routine-url-input">URL for routine run</label>
-        <input class="b3-sunken" id="routine-url-input" type="url" required placeholder="https://demo.b3os.io/">
+        <input class="b3-input b3-sunken" id="routine-url-input" type="url" required placeholder="https://demo.b3os.io/">
         <button type="submit" class="b3-btn b3-btn-brand" id="routine-run-btn">Run routine</button>
       </form>
       <div class="routine-result" id="routine-result" hidden></div>

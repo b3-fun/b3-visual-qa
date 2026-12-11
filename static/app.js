@@ -23,7 +23,6 @@
     activeAudit: null,
     activeMediaTab: "desktop",
     sevFilter: "All",
-    searchQuery: "",
     launcherOpen: false,
     eventSource: null,
     pollTimer: null,
@@ -37,26 +36,20 @@
     openRailBtn: $("open-rail-btn"),
     closeRailBtn: $("close-rail-btn"),
     railNewAuditBtn: $("rail-new-audit-btn"),
+    healthStatus: $("health-status"),
     healthDot: $("health-dot"),
     healthText: $("health-text"),
     historyFilter: $("history-filter"),
     historyCount: $("history-count"),
     historyList: $("history-list"),
-    utilityContext: $("utility-context"),
     themeToggleBtn: $("theme-toggle-btn"),
     openRoutineBtn: $("open-routine-btn"),
     openTraceBtn: $("open-trace-btn"),
 
-    auditPageHeader: $("audit-page-header"),
     auditDomainTitle: $("audit-domain-title"),
     auditTargetLink: $("audit-target-link"),
-    auditHttpPill: $("audit-http-pill"),
-    auditPageLead: $("audit-page-lead"),
-    toggleNewAuditBtn: $("toggle-new-audit-btn"),
+    auditMetaInline: $("audit-meta-inline"),
     rerunBtn: $("rerun-btn"),
-    completedVerifiedLine: $("completed-verified-line"),
-    verifiedLineText: $("verified-line-text"),
-    inlineTraceBtn: $("inline-trace-btn"),
 
     launcherCard: $("launcher-card"),
     closeLauncherBtn: $("close-launcher-btn"),
@@ -82,6 +75,7 @@
 
     kpiGrade: $("kpi-grade"),
     kpiScoreSub: $("kpi-score-sub"),
+    kpiBlockersLabel: $("kpi-blockers-label"),
     kpiBlockers: $("kpi-blockers"),
     kpiBlockersSub: $("kpi-blockers-sub"),
     kpiWarnings: $("kpi-warnings"),
@@ -98,16 +92,20 @@
     videoStatusBox: $("video-status-box"),
     videoStatusCode: $("video-status-code"),
     videoStatusMsg: $("video-status-msg"),
+    videoMediaWrap: $("video-media-wrap"),
     reproVideo: $("repro-video"),
     reproVtt: $("repro-vtt"),
     beatsStrip: $("beats-strip"),
     openGifLink: $("open-gif-link"),
     openArtifactLink: $("open-artifact-link"),
     expandMediaBtn: $("expand-media-btn"),
-    stageMetaLeft: $("stage-meta-left"),
-    stageMetaRight: $("stage-meta-right"),
+    stageMetaFooter: $("stage-meta-footer"),
 
-    auditSummary: $("audit-summary"),
+    exportMenu: $("export-menu"),
+    openNotesBtn: $("open-notes-btn"),
+    notesDialog: $("notes-dialog"),
+    notesDialogSub: $("notes-dialog-sub"),
+    auditSummaryLine: $("audit-summary-line"),
     auditSummaryFull: $("audit-summary-full"),
     designNotesWrap: $("design-notes-wrap"),
     auditDesignNotes: $("audit-design-notes"),
@@ -119,7 +117,6 @@
     exportJsonBtn: $("export-json-btn"),
 
     findingsVisibleCount: $("findings-visible-count"),
-    findingsSearch: $("findings-search"),
     findingsList: $("findings-list"),
 
     traceDialog: $("trace-dialog"),
@@ -174,15 +171,10 @@
     return `${Math.floor(diffS / 86400)}d ago`;
   }
 
-  function extractSummaryPreview(text) {
-    const clean = String(text || "").replace(/\s+/g, " ").trim();
-    if (!clean) return "";
-    // Show the concise lead sentence cleanly without awkward mid-word truncation
-    const match = clean.match(/^(.+?[.!?])(?:\s+|$)/);
-    if (match && match[1].length >= 24 && match[1].length <= 150) {
-      return match[1];
-    }
-    return clean;
+  function formatCompactDuration(val) {
+    if (typeof val !== "number" || !Number.isFinite(val)) return "";
+    if (val >= 1000) return `${(val / 1000).toFixed(1)}s`;
+    return `${Math.round(val)}ms`;
   }
 
   function formatMs(val) {
@@ -280,17 +272,17 @@
     try {
       const data = await apiJson("./healthz");
       if (data.demo_mode) {
-        el.healthDot.dataset.state = "demo";
-        el.healthText.textContent = "Demo preview";
+        el.healthStatus.dataset.tone = "warning";
+        el.healthText.textContent = "Demo";
       } else if (data.ok) {
-        el.healthDot.dataset.state = "ok";
-        el.healthText.textContent = "Browser engine connected";
+        el.healthStatus.dataset.tone = "live";
+        el.healthText.textContent = "Ready";
       } else {
-        el.healthDot.dataset.state = "error";
-        el.healthText.textContent = "Service degraded";
+        el.healthStatus.dataset.tone = "error";
+        el.healthText.textContent = "Degraded";
       }
     } catch {
-      el.healthDot.dataset.state = "error";
+      el.healthStatus.dataset.tone = "error";
       el.healthText.textContent = "Offline";
     }
   }
@@ -376,8 +368,9 @@
     const showLauncher = !hasAudit || state.launcherOpen;
     el.launcherCard.hidden = !showLauncher;
     el.closeLauncherBtn.hidden = !hasAudit;
+    el.rerunBtn.hidden = !hasAudit;
 
-    // Enforce ONE .b3-btn-brand primary CTA per view
+    // Enforce ONE .b3-btn-brand primary CTA per view (always keeping 32px data-size="sm")
     if (hasAudit && state.launcherOpen) {
       el.rerunBtn.className = "b3-btn b3-btn-raised";
     } else {
@@ -526,16 +519,17 @@
     syncLauncherVisibility();
 
     if (!a) {
-      el.utilityContext.textContent = "Visual QA Studio";
-      el.auditPageHeader.hidden = true;
+      el.auditDomainTitle.textContent = "New audit";
+      el.auditTargetLink.hidden = true;
+      el.auditMetaInline.hidden = true;
       el.emptyStage.hidden = false;
       el.stepperBand.hidden = true;
       el.auditWorkspace.hidden = true;
       return;
     }
 
-    el.utilityContext.textContent = "Audit report";
-    el.auditPageHeader.hidden = false;
+    el.auditTargetLink.hidden = false;
+    el.auditMetaInline.hidden = false;
     el.emptyStage.hidden = true;
     el.auditWorkspace.hidden = false;
 
@@ -552,30 +546,13 @@
     const displayUrl = a.final_url || a.url;
     const hostLabel = formatHost(displayUrl);
     el.auditDomainTitle.textContent = hostLabel;
+    el.auditDomainTitle.title = displayUrl;
     el.auditTargetLink.href = displayUrl;
-    el.auditHttpPill.textContent = a.http_status ? `HTTP ${a.http_status}` : "HTTP —";
 
-    const diff = a.regression_diff;
-    let trendPart = "Baseline run";
-    if (diff?.has_previous) {
-      const sign = diff.score_delta > 0 ? "+" : "";
-      trendPart = `${sign}${diff.score_delta} pts vs previous (${diff.new_findings.length} new, ${diff.resolved_findings.length} resolved)`;
-    }
-    const media = a.media || {};
-    const dShot = media.desktop_screenshot;
-    const mShot = media.mobile_screenshot;
-    const dLabel = `Desktop ${dShot?.width || 1440}×${dShot?.height || 900}`;
-    const mLabel = `Mobile ${mShot?.width || 390}×${mShot?.height || 844}`;
-    el.auditPageLead.textContent = `${dLabel} · ${mLabel} · ${trendPart}`;
-
-    const isCompleted = a.status === "completed";
-    el.completedVerifiedLine.hidden = !isCompleted;
-    if (isCompleted) {
-      const totalMs = a.telemetry?.stages?.total_ms;
-      const timingSuffix = totalMs != null ? ` · ${formatMs(totalMs)}` : "";
-      const titleSuffix = a.page_title ? ` · ${a.page_title}` : "";
-      el.verifiedLineText.textContent = `4/4 stages complete${timingSuffix}${titleSuffix}`;
-    }
+    const httpPart = a.http_status ? `HTTP ${a.http_status}` : "HTTP —";
+    const totalMs = a.telemetry?.stages?.total_ms;
+    const durPart = totalMs != null ? formatCompactDuration(totalMs) : "";
+    el.auditMetaInline.textContent = durPart ? `${httpPart} · ${durPart}` : httpPart;
 
     el.downloadMdLink.href = `./api/audits/${encodeURIComponent(a.id)}/report.md`;
     el.downloadMdLink.download = `visual-qa-${a.id}.md`;
@@ -653,6 +630,26 @@
     el.auditAlert.hidden = true;
   }
 
+  function formatVerdictLine(a, counts) {
+    if (a.status === "failed") return "Audit stopped before scoring.";
+    if (typeof a.score !== "number") return "Analyzing page DOM and visual captures…";
+    const total = (a.findings || []).length;
+    const blockers = counts.Blocker || 0;
+    const majors = counts.Major || 0;
+    const minors = counts.Minor || 0;
+    const checksLabel = `${total} check${total === 1 ? "" : "s"}`;
+    if (blockers > 0) {
+      return `${blockers} release blocker${blockers === 1 ? "" : "s"} across ${checksLabel}`;
+    }
+    if (majors > 0) {
+      return `${majors} major issue${majors === 1 ? "" : "s"} across ${checksLabel} · No blockers`;
+    }
+    if (minors > 0) {
+      return `No blockers · ${minors} minor warning${minors === 1 ? "" : "s"} across ${checksLabel}`;
+    }
+    return `All ${checksLabel} passed · Ready for release`;
+  }
+
   function renderSummaryStrip() {
     const a = state.activeAudit;
     const score = typeof a.score === "number" ? a.score : null;
@@ -661,15 +658,15 @@
 
     if (score !== null) {
       el.kpiGrade.textContent = `Grade ${a.grade || "—"}`;
-      let deltaTxt = "Baseline run";
-      let subCls = "kpi-sub";
+      let subText = `${score} / 100`;
+      let subCls = "kpi-sub tabular-nums";
       if (diff?.has_previous) {
         const sign = diff.score_delta > 0 ? "+" : "";
-        deltaTxt = `${sign}${diff.score_delta} pts vs prev`;
-        if (diff.score_delta > 0) subCls = "kpi-sub up";
-        else if (diff.score_delta < 0) subCls = "kpi-sub down";
+        subText = `${score} / 100 · ${sign}${diff.score_delta} pts`;
+        if (diff.score_delta > 0) subCls = "kpi-sub tabular-nums up";
+        else if (diff.score_delta < 0) subCls = "kpi-sub tabular-nums down";
       }
-      el.kpiScoreSub.textContent = `${score} / 100 · ${deltaTxt}`;
+      el.kpiScoreSub.textContent = subText;
       el.kpiScoreSub.className = subCls;
     } else {
       el.kpiGrade.textContent = a.status === "failed" ? "Failed" : "Auditing";
@@ -678,6 +675,7 @@
     }
 
     const blockers = counts.Blocker || 0;
+    el.kpiBlockersLabel.textContent = blockers === 1 ? "Blocker" : "Blockers";
     el.kpiBlockers.textContent = String(blockers);
     el.kpiBlockers.className = `b3-kpi ${blockers > 0 ? "tone-danger" : "tone-live"}`;
     el.kpiBlockersSub.textContent = blockers > 0 ? "Release blocking" : "None detected";
@@ -686,19 +684,22 @@
     const minors = counts.Minor || 0;
     const warnings = majors + minors;
     el.kpiWarnings.textContent = String(warnings);
-    // Warm amber if majors exist, neutral muted ink otherwise — NEVER brand blue!
+    // Warm amber if majors exist, neutral muted ink otherwise — NEVER brand blue
     el.kpiWarnings.className = `b3-kpi ${majors > 0 ? "tone-warn" : warnings > 0 ? "tone-muted" : ""}`.trim();
     el.kpiWarningsSub.textContent = `${majors} major · ${minors} minor`;
 
     const passed = counts.Pass || 0;
     el.kpiPassed.textContent = String(passed);
-    el.kpiPassedSub.innerHTML = `${ICONS.checkCircle(12)}<span>Static &amp; DOM checks</span>`;
+    el.kpiPassedSub.textContent = "DOM & visual checks";
 
-    // Review summary & regression diff inside compact collapsible header
+    // Crisp 1-line muted verdict in Findings pane; full notes + diff in Notes dialog
+    el.auditSummaryLine.textContent = formatVerdictLine(a, counts);
     const summaryText =
       a.summary || (a.status === "failed" ? "Audit stopped before scoring." : "Analyzing page DOM and visual captures...");
-    el.auditSummary.textContent = extractSummaryPreview(summaryText);
     el.auditSummaryFull.textContent = summaryText;
+    el.notesDialogSub.textContent = a.page_title
+      ? `${formatHost(a.final_url || a.url)} · ${a.page_title}`
+      : formatHost(a.final_url || a.url);
 
     if (a.design_notes) {
       el.designNotesWrap.hidden = false;
@@ -738,7 +739,9 @@
     const video = media.video || {};
 
     document.querySelectorAll("[data-media-tab]").forEach((btn) => {
-      btn.setAttribute("aria-selected", String(btn.dataset.mediaTab === state.activeMediaTab));
+      const active = btn.dataset.mediaTab === state.activeMediaTab;
+      btn.setAttribute("aria-selected", String(active));
+      btn.classList.toggle("active", active);
     });
 
     el.mediaPlaceholder.hidden = true;
@@ -756,12 +759,13 @@
         el.openArtifactLink.href = desktop.url;
         el.openArtifactLink.hidden = false;
         el.expandMediaBtn.hidden = false;
-        el.stageMetaLeft.textContent = `Desktop · ${desktop.width || 1440}×${desktop.height || 900} ${(desktop.format || "png").toUpperCase()}`;
-        el.stageMetaRight.textContent = formatBytes(desktop.bytes) || "Captured";
+        const sizePart = formatBytes(desktop.bytes);
+        el.stageMetaFooter.textContent = sizePart
+          ? `${desktop.width || 1440}×${desktop.height || 900} · ${sizePart}`
+          : `${desktop.width || 1440}×${desktop.height || 900}`;
       } else {
         el.mediaPlaceholder.hidden = false;
-        el.stageMetaLeft.textContent = "Desktop 1440×900";
-        el.stageMetaRight.textContent = a.status === "failed" ? "Unavailable" : "Capturing...";
+        el.stageMetaFooter.textContent = a.status === "failed" ? "1440×900 · Unavailable" : "1440×900 · Capturing…";
       }
     } else if (state.activeMediaTab === "mobile") {
       if (mobile?.url) {
@@ -770,18 +774,19 @@
         el.openArtifactLink.href = mobile.url;
         el.openArtifactLink.hidden = false;
         el.expandMediaBtn.hidden = false;
-        el.stageMetaLeft.textContent = `Mobile · ${mobile.width || 390}×${mobile.height || 844} ${(mobile.format || "png").toUpperCase()}`;
-        el.stageMetaRight.textContent = formatBytes(mobile.bytes) || "Captured";
+        const sizePart = formatBytes(mobile.bytes);
+        el.stageMetaFooter.textContent = sizePart
+          ? `${mobile.width || 390}×${mobile.height || 844} · ${sizePart}`
+          : `${mobile.width || 390}×${mobile.height || 844}`;
       } else {
         el.mediaPlaceholder.hidden = false;
-        el.stageMetaLeft.textContent = "Mobile 390×844";
-        el.stageMetaRight.textContent = a.status === "failed" ? "Unavailable" : "Capturing...";
+        el.stageMetaFooter.textContent = a.status === "failed" ? "390×844 · Unavailable" : "390×844 · Capturing…";
       }
     } else {
       el.videoFrame.hidden = false;
       if (video.mp4_url) {
         el.videoStatusBox.hidden = true;
-        el.reproVideo.hidden = false;
+        el.videoMediaWrap.hidden = false;
         if (el.reproVideo.src !== video.mp4_url) {
           el.reproVideo.src = video.mp4_url;
           if (video.poster_url) el.reproVideo.poster = video.poster_url;
@@ -795,11 +800,10 @@
         }
         el.openArtifactLink.href = video.mp4_url;
         el.openArtifactLink.hidden = false;
-        el.stageMetaLeft.textContent = "MP4 walkthrough clip";
-        el.stageMetaRight.textContent =
-          typeof video.duration_s === "number" ? `${video.duration_s.toFixed(1)} s · H.264` : "Ready";
+        el.stageMetaFooter.textContent =
+          typeof video.duration_s === "number" ? `MP4 · ${video.duration_s.toFixed(1)}s · H.264` : "MP4 · Ready";
       } else {
-        el.reproVideo.hidden = true;
+        el.videoMediaWrap.hidden = true;
         el.videoStatusBox.hidden = false;
         if (!video.enabled || video.status === "skipped") {
           el.videoStatusCode.textContent = "Video skipped";
@@ -815,8 +819,7 @@
           const q = video.queue_position ? ` (queue #${video.queue_position})` : "";
           el.videoStatusMsg.textContent = `Planning and encoding walkthrough clip${q}...`;
         }
-        el.stageMetaLeft.textContent = "MP4 walkthrough";
-        el.stageMetaRight.textContent = video.status || "Pending";
+        el.stageMetaFooter.textContent = `MP4 · ${video.status || "Pending"}`;
       }
 
       const beats = video.planned_beats || [];
@@ -853,17 +856,12 @@
   function renderFindingsList() {
     const a = state.activeAudit;
     const all = a?.findings || [];
-    const q = state.searchQuery.trim().toLowerCase();
 
     const filtered = all.filter((f) => {
       if (state.sevFilter === "Warnings") {
         if (f.severity !== "Major" && f.severity !== "Minor") return false;
       } else if (state.sevFilter !== "All" && f.severity !== state.sevFilter) {
         return false;
-      }
-      if (q) {
-        const hay = `${f.rule_id} ${f.category} ${f.title} ${f.detail} ${f.fix} ${f.evidence || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
       }
       return true;
     });
@@ -993,6 +991,7 @@
   }
 
   async function copyGitHubIssue() {
+    closeExportMenu();
     const a = state.activeAudit;
     if (!a) return;
     let md = a.issue_markdown;
@@ -1005,11 +1004,38 @@
       el.copyIssueLabel.textContent = "Copied";
       showToast("GitHub issue Markdown copied to clipboard");
       setTimeout(() => {
-        el.copyIssueLabel.textContent = "Copy";
+        el.copyIssueLabel.textContent = "Copy summary";
       }, 1800);
     } catch {
       showToast("Clipboard blocked — use .md export instead");
     }
+  }
+
+  function closeExportMenu(restoreFocus = false) {
+    if (el.exportMenu?.open) {
+      el.exportMenu.open = false;
+      if (restoreFocus) {
+        el.exportMenu.querySelector("summary")?.focus();
+      }
+    }
+  }
+
+  function wireTablistKeyboard(container) {
+    container.addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+      const tabs = [...container.querySelectorAll('[role="tab"]')];
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx < 0 || !tabs.length) return;
+      e.preventDefault();
+      const nextIdx =
+        e.key === "Home"
+          ? 0
+          : e.key === "End"
+            ? tabs.length - 1
+            : (idx + (e.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
+      tabs[nextIdx].focus();
+      tabs[nextIdx].click();
+    });
   }
 
   // --------------------------------------------------------------------------
@@ -1019,7 +1045,9 @@
   function setSeverityFilter(sev) {
     state.sevFilter = sev;
     document.querySelectorAll("[data-sev-filter]").forEach((b) => {
-      b.classList.toggle("active", b.dataset.sevFilter === state.sevFilter);
+      const active = b.dataset.sevFilter === state.sevFilter;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", String(active));
     });
     renderFindingsList();
   }
@@ -1027,6 +1055,14 @@
   function bindEvents() {
     el.openRailBtn.addEventListener("click", () => el.rail.classList.add("is-open"));
     el.closeRailBtn.addEventListener("click", () => el.rail.classList.remove("is-open"));
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("details.b3-menu")) {
+        closeExportMenu(false);
+      }
+    });
+
+    document.querySelectorAll('[role="tablist"]').forEach(wireTablistKeyboard);
 
     const openNewAuditForm = () => {
       state.launcherOpen = true;
@@ -1037,13 +1073,6 @@
     };
 
     el.railNewAuditBtn.addEventListener("click", openNewAuditForm);
-    el.toggleNewAuditBtn?.addEventListener("click", () => {
-      state.launcherOpen = !state.launcherOpen;
-      syncLauncherVisibility();
-      if (state.launcherOpen) {
-        el.urlInput.focus();
-      }
-    });
     el.closeLauncherBtn.addEventListener("click", () => {
       state.launcherOpen = false;
       syncLauncherVisibility();
@@ -1140,14 +1169,14 @@
       });
     });
 
-    el.findingsSearch.addEventListener("input", (e) => {
-      state.searchQuery = e.target.value;
-      renderFindingsList();
-    });
-
     el.copyIssueBtn.addEventListener("click", copyGitHubIssue);
 
+    el.downloadMdLink.addEventListener("click", () => {
+      closeExportMenu(false);
+    });
+
     el.exportJsonBtn.addEventListener("click", () => {
+      closeExportMenu(false);
       if (!state.activeAudit) return;
       const blob = new Blob([JSON.stringify(state.activeAudit, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -1156,6 +1185,12 @@
       a.download = `visual-qa-${state.activeAudit.id}.json`;
       a.click();
       URL.revokeObjectURL(url);
+    });
+
+    el.openNotesBtn.addEventListener("click", () => {
+      closeExportMenu(false);
+      if (!state.activeAudit) return;
+      el.notesDialog.showModal();
     });
 
     el.rerunBtn.addEventListener("click", () => {
@@ -1169,7 +1204,6 @@
     });
 
     el.openTraceBtn.addEventListener("click", openTraceModal);
-    el.inlineTraceBtn?.addEventListener("click", openTraceModal);
     el.stepperTraceBtn.addEventListener("click", openTraceModal);
     el.openRoutineBtn.addEventListener("click", openRoutineModal);
 
@@ -1197,6 +1231,10 @@
     });
 
     document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && el.exportMenu?.open) {
+        closeExportMenu(true);
+        return;
+      }
       const tag = document.activeElement?.tagName;
       const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !el.launcherCard.hidden) {
