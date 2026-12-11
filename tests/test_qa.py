@@ -163,7 +163,7 @@ class _MockB3IQServer:
                         200,
                         {
                             "id": "chatcmpl_test_01",
-                            "model": body.get("model", "b3iq/default"),
+                            "model": body.get("model", "b3os/default"),
                             "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(review)}}],
                             "usage": {"prompt_tokens": 412, "completion_tokens": 118},
                         },
@@ -218,9 +218,10 @@ class _MockB3IQServer:
                             {
                                 "id": "vid_repro_01",
                                 "status": "running",
-                                "phase": "capture",
+                                "progress": {"completed": 2, "total": 4, "unit": "steps"},
                                 "goal": {
-                                    "beats": [{"title": "Nav", "say": "Inspect top navigation and dashboard metrics."}]
+                                    "state": "drafted",
+                                    "beats": [{"title": "Nav", "say": "Inspect top navigation and dashboard metrics."}],
                                 },
                             },
                         )
@@ -230,27 +231,39 @@ class _MockB3IQServer:
                         {
                             "id": "vid_repro_01",
                             "status": "succeeded",
-                            "phase": "done",
+                            "progress": {"completed": 4, "total": 4, "unit": "steps"},
                             "goal": {
+                                "state": "drafted",
                                 "beats": [
                                     {"title": "Hero", "say": "Inspect primary navigation and heading hierarchy."},
                                     {"title": "Overflow", "say": "Verify wide panel responsiveness on mobile."},
-                                ]
+                                ],
                             },
                             "result": {
-                                "duration_s": 8.4,
+                                "duration_ms": 8400,
+                                "width": 1280,
+                                "height": 720,
+                                "fps": 24,
                                 "artifacts": [
                                     {
+                                        "id": "art_vid_mp4",
                                         "kind": "mp4",
-                                        "url": "https://usercontent.b3iq.app/a/art_vid/repro.mp4",
+                                        "url": "https://usercontent.b3os.org/a/art_vid/repro.mp4",
                                     },
                                     {
+                                        "id": "art_vid_gif",
+                                        "kind": "gif",
+                                        "url": "https://usercontent.b3os.org/a/art_vid/repro.gif",
+                                    },
+                                    {
+                                        "id": "art_vid_poster",
                                         "kind": "poster",
-                                        "url": "https://usercontent.b3iq.app/a/art_vid/poster.webp",
+                                        "url": "https://usercontent.b3os.org/a/art_vid/poster.webp",
                                     },
                                     {
+                                        "id": "art_vid_vtt",
                                         "kind": "vtt",
-                                        "url": "https://usercontent.b3iq.app/a/art_vid/captions.vtt",
+                                        "url": "https://usercontent.b3os.org/a/art_vid/captions.vtt",
                                     },
                                 ],
                             },
@@ -286,7 +299,7 @@ def test_client(tmp_path: Path, mock_b3iq: _MockB3IQServer) -> TestClient:
     settings = Settings(
         b3iq_api_url=mock_b3iq.base_url,
         b3iq_api_key="",
-        b3iq_model="b3iq/default",
+        b3iq_model="b3os/default",
         data_dir=tmp_path / "data",
         demo_mode=False,
         http_timeout_s=15.0,
@@ -485,13 +498,33 @@ def test_full_pipeline_sse_video_and_markdown_export(
     assert audit["status"] == "completed"
     assert audit["http_status"] == 200
     assert audit["media"]["desktop_screenshot"]["url"].endswith("desktop.png")
+    assert audit["media"]["desktop_screenshot"]["artifact_id"] == "art_desktop_01"
     assert audit["media"]["mobile_screenshot"]["url"].endswith("mobile.png")
+    assert audit["media"]["mobile_screenshot"]["artifact_id"] == "art_mobile_01"
     assert audit["media"]["video"]["status"] == "succeeded"
     assert audit["media"]["video"]["mp4_url"].endswith("repro.mp4")
+    assert audit["media"]["video"]["gif_url"].endswith("repro.gif")
     assert audit["media"]["video"]["vtt_url"].endswith("captions.vtt")
+    assert audit["media"]["video"]["duration_s"] == 8.4
     assert len(audit["media"]["video"]["planned_beats"]) == 2
     assert audit["telemetry"]["ai_triage_status"] == "succeeded"
     assert audit["regression_diff"]["trend"] == "baseline"
+
+    # Verify live Render OpenAPI schemas (dpr, never device_scale_factor; goal without beats; output/style)
+    shot_calls = [r for r in mock_b3iq.state.requests if r["path"] == "/v1/render/screenshots"]
+    assert len(shot_calls) == 2
+    for sc in shot_calls:
+        assert "dpr" in sc["body"]
+        assert "device_scale_factor" not in sc["body"]
+        assert sc["body"]["wait_until"] == "auto"
+
+    vid_calls = [r for r in mock_b3iq.state.requests if r["path"] == "/v1/render/videos"]
+    assert len(vid_calls) == 1
+    assert "goal" in vid_calls[0]["body"]
+    assert "beats" not in vid_calls[0]["body"]
+    assert vid_calls[0]["body"]["formats"] == ["mp4", "gif", "poster"]
+    assert vid_calls[0]["body"]["output"] == {"width": 1280, "height": 720, "fps": 24}
+    assert vid_calls[0]["body"]["style"]["click_effect"] == "ripple"
 
     # Verify stealth proxy flag reached /v1/vision/scrape
     scrape_calls = [r for r in mock_b3iq.state.requests if r["path"] == "/v1/vision/scrape"]

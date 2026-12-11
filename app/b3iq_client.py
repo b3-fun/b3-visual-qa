@@ -189,22 +189,38 @@ class B3IQClient:
         width: int = 1440,
         height: int = 900,
         img_format: str = "png",
+        dpr: int = 1,
+        wait_until: str = "auto",
+        wait_for_ms: int = 300,
+        style: dict[str, str] | None = None,
     ) -> tuple[dict[str, Any], float]:
         body: dict[str, Any] = {
             "url": url,
             "viewport": {"width": width, "height": height},
+            "dpr": dpr,
             "format": img_format,
+            "wait_until": wait_until,
+            "wait_for_ms": wait_for_ms,
             "overlays": "remove",
         }
+        if style:
+            body["style"] = style
         return await self._request("POST", "/v1/render/screenshots", stage="render", json_body=body)
 
     async def create_video(self, url: str, *, goal: str) -> tuple[dict[str, Any], float]:
+        clean_goal = " ".join(goal.split())[:500]
         body: dict[str, Any] = {
             "source": {"url": url},
-            "goal": goal,
-            "formats": ["mp4", "poster"],
+            "goal": clean_goal,
+            "formats": ["mp4", "gif", "poster"],
+            "output": {"width": 1280, "height": 720, "fps": 24},
             "captions": {"burn_in": "static", "sidecars": ["vtt"]},
-            "style": {"background": "midnight", "frame": "browser-dark"},
+            "style": {
+                "background": "auto",
+                "frame": "browser",
+                "cursor": "arrow",
+                "click_effect": "ripple",
+            },
         }
         return await self._request("POST", "/v1/render/videos", stage="render", json_body=body)
 
@@ -440,19 +456,26 @@ class DemoB3IQClient(B3IQClient):
         width: int = 1440,
         height: int = 900,
         img_format: str = "png",
+        dpr: int = 1,
+        wait_until: str = "auto",
+        wait_for_ms: int = 300,
+        style: dict[str, str] | None = None,
     ) -> tuple[dict[str, Any], float]:
         label = "Mobile Capture" if width <= 480 else "Desktop Capture"
         return (
             {
                 "id": f"shot_demo_{width}x{height}",
+                "status": "succeeded",
                 "status_code": 200,
                 "final_url": url,
+                "format": "svg",
                 "page_state": {"state": "ok"},
                 "warnings": [],
                 "artifacts": [
                     {
                         "id": f"art_demo_{width}",
-                        "format": "svg",
+                        "kind": "image",
+                        "content_type": "image/svg+xml",
                         "width": width,
                         "height": height,
                         "bytes": 1024,

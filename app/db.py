@@ -150,6 +150,7 @@ class AuditStore:
                 "status": "pending" if include_video else "skipped",
                 "job_id": None,
                 "mp4_url": None,
+                "gif_url": None,
                 "poster_url": None,
                 "vtt_url": None,
                 "duration_s": None,

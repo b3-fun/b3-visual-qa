@@ -1,6 +1,12 @@
 # b3-visual-qa
 
-[![Deploy on B3IQ](https://b3iq.org/button.svg)](https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-visual-qa)
+<a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-visual-qa">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/deploy-on-b3iq-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/deploy-on-b3iq-light.svg">
+    <img alt="Deploy on B3IQ" src="./assets/deploy-on-b3iq-dark.svg">
+  </picture>
+</a>
 
 Point `b3-visual-qa` at any staging or production URL to run a full visual QA pass: DOM and accessibility auditing, desktop and mobile PNG captures, a narrated MP4 walkthrough repro clip, and a regression diff against the previous run on the same URL. Everything executes inside B3IQ with zero external API keys.
 
@@ -21,7 +27,7 @@ Or click the **Deploy on B3IQ** button above to deploy directly from GitHub. The
 | 1. Scrape DOM | `POST /v1/vision/scrape` | Cleaned HTML, Markdown, absolute links, HTTP status, page state, optional `proxy: "auto"` stealth mode |
 | 2. Static & A11y Checks | Local Python analyzer | Deterministic WCAG, heading hierarchy, missing alt text, unnamed buttons/links, unlabeled inputs, broken `#anchors`, fixed-width mobile overflow risks, inline WCAG 2.1 contrast ratio, and leaked runtime stack traces |
 | 3. Render Captures | `POST /v1/render/screenshots` + `POST /v1/render/videos` | Parallel `1440×900` desktop and `390×844` mobile PNGs plus a goal-planned H.264 MP4 walkthrough with WebVTT captions |
-| 4. AI Triage & Diff | `POST /v1/infer/chat/completions` (`b3iq/default`) | Structured visual QA critique, release summary, and regression diff against the prior completed run in SQLite |
+| 4. AI Triage & Diff | `POST /v1/infer/chat/completions` (`b3os/default`) | Structured visual QA critique, release summary, and regression diff against the prior completed run in SQLite |
 | 5. Nightly Monitoring | `routines/nightly-audit.yaml` (`0 0 6 * * *` UTC) | Scheduled daily scrape plus parallel desktop and mobile screenshots, also triggerable from the UI |
 | 6. Persistent History | B3IQ Volume `audits` mounted at `/data` | SQLite WAL database holding audit history, SSE event logs, media metadata, and regression baselines |
 

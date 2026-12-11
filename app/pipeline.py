@@ -27,10 +27,11 @@ def _extract_screenshot_media(resp: dict[str, Any], *, label: str, width: int, h
     return {
         "label": label,
         "id": resp.get("id"),
+        "artifact_id": primary.get("id"),
         "url": primary.get("url"),
-        "format": primary.get("format") or "png",
-        "width": primary.get("width") or width,
-        "height": primary.get("height") or height,
+        "format": primary.get("format") or resp.get("format") or "png",
+        "width": primary.get("width") or resp.get("width") or width,
+        "height": primary.get("height") or resp.get("height") or height,
         "bytes": primary.get("bytes"),
         "expires_at": primary.get("expires_at") or primary.get("url_expires_at"),
         "status_code": resp.get("status_code"),
@@ -39,11 +40,30 @@ def _extract_screenshot_media(resp: dict[str, Any], *, label: str, width: int, h
     }
 
 
+def _extract_video_phase(resp: dict[str, Any], default: str) -> str:
+    if resp.get("phase"):
+        return str(resp["phase"])
+    progress = resp.get("progress")
+    if isinstance(progress, dict):
+        done = progress.get("completed")
+        total = progress.get("total")
+        unit = progress.get("unit") or "steps"
+        if isinstance(done, int) and isinstance(total, int) and total > 0:
+            return f"{done}/{total} {unit}"
+        if isinstance(done, int):
+            return f"{done} {unit}"
+    goal = resp.get("goal")
+    if isinstance(goal, dict) and goal.get("state"):
+        return str(goal["state"])
+    return default
+
+
 def _extract_video_artifacts(resp: dict[str, Any]) -> dict[str, Any]:
     result = resp.get("result") or {}
     artifacts = result.get("artifacts") or resp.get("artifacts") or []
     mp4_url = None
-    poster_url = None
+    gif_url = None
+    poster_url = resp.get("poster_url")
     vtt_url = None
     for art in artifacts:
         if not isinstance(art, dict):
@@ -52,11 +72,14 @@ def _extract_video_artifacts(resp: dict[str, Any]) -> dict[str, Any]:
         url = art.get("url")
         if not url:
             continue
-        if kind == "mp4" or (not mp4_url and str(url).lower().split("?")[0].endswith(".mp4")):
+        clean_path = str(url).lower().split("?")[0]
+        if kind == "mp4" or (not mp4_url and clean_path.endswith(".mp4")):
             mp4_url = url
+        elif kind == "gif" or (not gif_url and clean_path.endswith(".gif")):
+            gif_url = url
         elif kind == "poster" or (not poster_url and kind in {"webp", "jpg", "jpeg", "png"}):
             poster_url = url
-        elif kind in {"vtt", "captions", "srt"} or str(url).lower().split("?")[0].endswith(".vtt"):
+        elif kind in {"vtt", "captions", "srt"} or clean_path.endswith(".vtt"):
             vtt_url = url
 
     duration_s = result.get("duration_s")
@@ -68,6 +91,7 @@ def _extract_video_artifacts(resp: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "mp4_url": mp4_url,
+        "gif_url": gif_url,
         "poster_url": poster_url,
         "vtt_url": vtt_url,
         "duration_s": duration_s,
@@ -383,7 +407,7 @@ class AuditPipeline:
                             "job_id": video_id,
                             "status": vid_status,
                             "queue_position": vid_create.get("queue_position"),
-                            "phase": vid_create.get("phase") or "queued",
+                            "phase": _extract_video_phase(vid_create, "queued"),
                         }
                     )
                     if vid_status in {"succeeded", "completed"}:
@@ -410,7 +434,7 @@ class AuditPipeline:
                         await asyncio.sleep(self.settings.video_poll_interval_s)
                         vid_poll, poll_ms = await self.client.get_video(video_id)
                         polled_status = str(vid_poll.get("status") or "running").lower()
-                        phase = vid_poll.get("phase") or polled_status
+                        phase = _extract_video_phase(vid_poll, polled_status)
                         extracted = _extract_video_artifacts(vid_poll)
 
                         if polled_status in {"succeeded", "completed"}:

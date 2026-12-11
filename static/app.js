@@ -13,6 +13,7 @@
     sevFilter: "All",
     searchQuery: "",
     eventSource: null,
+    pollTimer: null,
     toastTimer: null,
     routineLoaded: false,
   };
@@ -64,6 +65,7 @@
     reproVideo: $("repro-video"),
     reproVtt: $("repro-vtt"),
     beatsStrip: $("beats-strip"),
+    openGifLink: $("open-gif-link"),
     openArtifactLink: $("open-artifact-link"),
     expandMediaBtn: $("expand-media-btn"),
     stageMetaLeft: $("stage-meta-left"),
@@ -255,7 +257,8 @@
       state.audits = data.items || [];
       renderHistoryList();
       if (selectFirstIfEmpty && !state.activeAudit && state.audits.length > 0) {
-        await loadAudit(state.audits[0].id);
+        const preferred = state.audits.find((item) => item.status === "completed") || state.audits[0];
+        await loadAudit(preferred.id);
       }
     } catch {
       // keep existing list
@@ -316,6 +319,10 @@
     if (state.eventSource) {
       state.eventSource.close();
       state.eventSource = null;
+    }
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
     }
   }
 
@@ -416,14 +423,34 @@
         closeStream();
       }
     };
+
+    // Lightweight polling fallback so live runs never stall if a proxy buffers or drops SSE
+    state.pollTimer = setInterval(() => {
+      if (!state.activeAudit || state.activeAudit.id !== auditId) {
+        closeStream();
+        return;
+      }
+      if (state.activeAudit.status === "completed" || state.activeAudit.status === "failed") {
+        closeStream();
+        return;
+      }
+      syncAuditSnapshot(auditId);
+    }, 2500);
   }
 
   async function syncAuditSnapshot(auditId) {
     try {
       const fresh = await apiJson(`./api/audits/${encodeURIComponent(auditId)}`);
       if (state.activeAudit && state.activeAudit.id === auditId) {
+        const wasActive = state.activeAudit.status === "queued" || state.activeAudit.status === "running";
         state.activeAudit = fresh;
         renderActiveAudit();
+        if (fresh.status === "completed" || fresh.status === "failed") {
+          closeStream();
+          if (wasActive) {
+            await refreshHistory(false);
+          }
+        }
       }
     } catch {
       // ignore transient poll glitch
@@ -530,6 +557,7 @@
     el.desktopFrame.hidden = true;
     el.mobileFrame.hidden = true;
     el.videoFrame.hidden = true;
+    el.openGifLink.hidden = true;
     el.openArtifactLink.hidden = true;
     el.expandMediaBtn.hidden = true;
 
@@ -572,6 +600,10 @@
         }
         if (video.vtt_url) {
           el.reproVtt.src = video.vtt_url;
+        }
+        if (video.gif_url) {
+          el.openGifLink.href = video.gif_url;
+          el.openGifLink.hidden = false;
         }
         el.openArtifactLink.href = video.mp4_url;
         el.openArtifactLink.hidden = false;
@@ -839,7 +871,7 @@
       el.copyIssueLabel.textContent = "Copied Markdown!";
       showToast("GitHub Issue Markdown copied to clipboard");
       setTimeout(() => {
-        el.copyIssueLabel.textContent = "Copy as GitHub Issue Markdown";
+        el.copyIssueLabel.textContent = "Copy Issue Markdown";
       }, 1800);
     } catch {
       showToast("Clipboard blocked — use Export .md instead");

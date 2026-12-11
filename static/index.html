@@ -69,7 +69,7 @@
             <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/>
             <path d="M8 4.8V8l2.2 1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
           </svg>
-          <span>Nightly Routine</span>
+          <span>Nightly</span>
         </button>
         <button type="button" class="rail-action-btn" id="open-trace-btn">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -123,12 +123,12 @@
               >
             </div>
             <div class="field-group field-goal">
-              <label for="goal-input">Walkthrough Goal <span class="label-opt">(optional — guides MP4 &amp; AI review)</span></label>
+              <label for="goal-input">Walkthrough Goal <span class="label-opt">(optional)</span></label>
               <input
                 id="goal-input"
                 name="goal"
                 type="text"
-                placeholder="Inspect primary navigation, hero CTA, interactive controls, and mobile layout"
+                placeholder="Inspect navigation, primary CTA, controls, and mobile layout"
               >
             </div>
           </div>
@@ -204,25 +204,25 @@
       <section class="empty-stage" id="empty-stage">
         <div class="empty-inner corner-dots">
           <p class="eyebrow">AUTONOMOUS BROWSER QA &amp; BUG RECORDER</p>
-          <h2>Point at any staging URL. Capture defects, screenshots, and playable MP4 repros.</h2>
+          <h2>Audit any URL. Capture defects, screenshots, and MP4 repros.</h2>
           <p class="empty-lead">
-            Every run executes inside B3IQ with zero external API keys: Vision scrapes the live DOM, deterministic rules audit WCAG/layout/runtime integrity, Render captures desktop + mobile PNGs and a goal-planned MP4 walkthrough, and Inference grades the build against your SQLite history.
+            Zero external keys on B3IQ: Vision scrapes the live DOM, static rules check WCAG and layout, Render captures desktop/mobile PNGs plus a narrated MP4 walkthrough, and Inference diffs regressions against SQLite history.
           </p>
           <div class="capability-grid">
             <div class="cap-item">
               <div class="cap-tag">01 · /v1/vision/scrape</div>
-              <div class="cap-title">DOM &amp; A11y Inspection</div>
-              <div class="cap-desc">Heading hierarchy, missing alt text, unnamed buttons, unlabeled inputs, broken anchors, inline contrast, mobile overflow hints, and leaked runtime crashes.</div>
+              <div class="cap-title">DOM &amp; A11y Audit</div>
+              <div class="cap-desc">Headings, alt text, unnamed controls, broken anchors, inline contrast, mobile overflow, and leaked errors.</div>
             </div>
             <div class="cap-item">
               <div class="cap-tag">02 · /v1/render/*</div>
-              <div class="cap-title">Screenshots + MP4 Repro</div>
-              <div class="cap-desc">1440×900 desktop &amp; 390×844 mobile PNG captures plus a narrated, goal-planned MP4 walkthrough clip with WebVTT captions.</div>
+              <div class="cap-title">PNGs + MP4 Repro</div>
+              <div class="cap-desc">1440×900 desktop &amp; 390×844 mobile screenshots plus a goal-planned MP4/GIF clip with VTT captions.</div>
             </div>
             <div class="cap-item">
               <div class="cap-tag">03 · /v1/infer + SQLite</div>
-              <div class="cap-title">Regression Diff &amp; Issue Export</div>
-              <div class="cap-desc">Diffs every run against the prior baseline on the same URL and generates 1-click GitHub Issue Markdown with embedded evidence links.</div>
+              <div class="cap-title">Regression Diff &amp; Export</div>
+              <div class="cap-desc">Tracks score deltas per URL and exports 1-click GitHub Issue Markdown with embedded media links.</div>
             </div>
           </div>
         </div>
@@ -244,6 +244,7 @@
                 <button type="button" class="seg-btn" role="tab" aria-selected="false" data-media-tab="video" id="tab-video">MP4 Repro Clip</button>
               </div>
               <div class="stage-toolbar-right">
+                <a class="text-link" id="open-gif-link" href="#" target="_blank" rel="noopener noreferrer" hidden>GIF</a>
                 <a class="text-link" id="open-artifact-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Open raw</a>
                 <button type="button" class="ghost-btn" id="expand-media-btn" hidden>Zoom</button>
               </div>
@@ -351,7 +352,7 @@
                   <rect x="5" y="5" width="8.5" height="8.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
                   <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" stroke-width="1.4"/>
                 </svg>
-                <span id="copy-issue-label">Copy as GitHub Issue Markdown</span>
+                <span id="copy-issue-label">Copy Issue Markdown</span>
               </button>
               <a class="btn btn-secondary" id="download-md-link" href="#" download>Export .md</a>
               <button type="button" class="btn btn-secondary" id="export-json-btn">JSON</button>

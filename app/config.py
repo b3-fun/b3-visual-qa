@@ -50,7 +50,7 @@ class Settings:
 def load_settings() -> Settings:
     api_url = os.getenv("B3IQ_API_URL", "http://127.0.0.1:7700").strip().rstrip("/")
     api_key = os.getenv("B3IQ_API_KEY", "").strip()
-    model = os.getenv("B3IQ_MODEL", "b3iq/default").strip() or "b3iq/default"
+    model = os.getenv("B3IQ_MODEL", "b3os/default").strip() or "b3os/default"
     data_dir = Path(os.getenv("DATA_DIR", "./data").strip() or "./data")
     demo_mode = _env_bool("DEMO_MODE", False)
     return Settings(
