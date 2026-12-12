@@ -263,20 +263,31 @@ class B3IQClient:
             body["style"] = style
         return await self._request("POST", "/v1/render/screenshots", stage="render", json_body=body)
 
-    async def create_video(self, url: str, *, goal: str) -> tuple[dict[str, Any], float]:
-        clean_goal = " ".join(goal.split())[:500]
+    async def create_video(self, url: str) -> tuple[dict[str, Any], float]:
+        # Render's goal planner may click or type into real controls. Keep the
+        # review question in inference only and capture the same desktop viewport
+        # as the screenshot, without selectors, hidden overlays or navigation.
         body: dict[str, Any] = {
             "source": {"url": url},
-            "goal": clean_goal,
+            "viewport": {"width": 1440, "height": 900},
+            "beats": [
+                {"say": "First screen", "do": [{"kind": "wait", "ms": 2000}], "hold_ms": 800},
+                {
+                    "say": "Scroll down",
+                    "do": [{"kind": "scroll", "by": {"x": 0, "y": 600}, "duration_ms": 1600}],
+                    "hold_ms": 1200,
+                },
+                {
+                    "say": "Return to the top",
+                    "do": [{"kind": "scroll", "to": {"x": 0, "y": 0}, "duration_ms": 1200}],
+                    "hold_ms": 900,
+                },
+            ],
+            "voice": None,
+            "camera": {"style": "off"},
+            "captions": {"burn_in": "none", "sidecars": ["vtt"]},
             "formats": ["mp4", "gif", "poster"],
             "output": {"width": 1280, "height": 720, "fps": 24},
-            "captions": {"burn_in": "static", "sidecars": ["vtt"]},
-            "style": {
-                "background": "auto",
-                "frame": "browser",
-                "cursor": "arrow",
-                "click_effect": "ripple",
-            },
         }
         return await self._request("POST", "/v1/render/videos", stage="render", json_body=body)
 
@@ -362,7 +373,7 @@ class B3IQClient:
         blockers_count = int((static_result.get("counts") or {}).get("Blocker") or 0)
         user_text = (
             f"Target URL: {url}\n"
-            f"QA Walkthrough Goal: {goal}\n"
+            f"Review focus: {goal}\n"
             f"Deterministic Baseline Score: {static_result['score']}/100 ({static_result['grade']}) · {blockers_count} Blocker(s)\n"
             f"DOM Metrics: {json.dumps(static_result['metrics'])}\n"
             f"Deterministic Findings:\n{json.dumps([f for f in static_result['findings'] if f['severity'] != 'Pass'][:12], indent=2)}\n"
@@ -372,7 +383,8 @@ class B3IQClient:
             "Return JSON with:\n"
             "- summary: 1-2 direct, concise sentences summarizing release readiness and regression changes. "
             "If Blockers > 0 or score < 80, NEVER say 'ready for release' — state clearly that release is blocked until blockers are resolved.\n"
-            "- design_notes: 2-3 sentences on visual hierarchy, CTA clarity, mobile ergonomics, and copy/layout polish.\n"
+            "- design_notes: Address the review focus first. Use visible details about layout, legibility, and actions. "
+            "Do not claim an interaction was tested. If the capture cannot answer the question, say so.\n"
             "- score_adjustment: integer between -15 and +10 adjusting the deterministic baseline for visual/UX quality.\n"
             "- ai_findings: 0 to 4 NEW visual/UX/content findings NOT already covered by the deterministic list."
         )
@@ -588,7 +600,7 @@ class DemoB3IQClient(B3IQClient):
             24.0,
         )
 
-    async def create_video(self, url: str, *, goal: str) -> tuple[dict[str, Any], float]:
+    async def create_video(self, url: str) -> tuple[dict[str, Any], float]:
         vid = f"vid_demo_{int(time.time() * 1000) % 100000}"
         self._video_polls[vid] = 0
         return (
@@ -596,7 +608,6 @@ class DemoB3IQClient(B3IQClient):
                 "id": vid,
                 "status": "queued",
                 "queue_position": 1,
-                "goal": {"text": goal, "beats": []},
             },
             12.5,
         )

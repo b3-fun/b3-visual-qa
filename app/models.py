@@ -64,11 +64,11 @@ class CreateAuditRequest(BaseModel):
     goal: str | None = Field(
         default=None,
         max_length=500,
-        description="Optional walkthrough objective for B3IQ Render MP4 planning and AI review",
+        description="Optional focus for the visual review",
     )
     include_video: bool = Field(
         default=True,
-        description="Whether to queue a goal-planned MP4 walkthrough clip via B3IQ Render",
+        description="Record a desktop scroll preview without clicking or typing",
     )
     stealth: bool = Field(
         default=False,

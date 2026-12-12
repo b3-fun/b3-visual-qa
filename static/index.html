@@ -12,7 +12,7 @@
       document.querySelector('meta[name="color-scheme"]').content = mode;
     } catch (e) {}
   </script>
-  <meta name="description" content="Autonomous browser QA, accessibility/DOM auditing, desktop and mobile screenshots, and playable MP4 bug repro clips powered by B3IQ.">
+  <meta name="description" content="Autonomous browser QA, accessibility/DOM auditing, desktop and mobile screenshots, and desktop scroll recordings powered by B3IQ.">
   <title>Visual QA — B3IQ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='7' fill='%230c3eff'/%3E%3Crect x='5.5' y='7' width='17' height='14' rx='2.5' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Ccircle cx='14' cy='14' r='3' fill='%23ffffff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./b3iq-ui.css">
@@ -150,13 +150,13 @@
                 >
               </div>
               <div class="field-group">
-                <label for="goal-input">Walkthrough goal <span class="label-opt">(optional)</span></label>
+                <label for="goal-input">Review focus <span class="label-opt">(optional)</span></label>
                 <input
                   class="b3-input b3-sunken"
                   id="goal-input"
                   name="goal"
                   type="text"
-                  placeholder="e.g. Compare pricing plans on mobile"
+                  placeholder="Is the first step clear to a new visitor?"
                 >
               </div>
             </div>
@@ -165,7 +165,7 @@
               <div class="control-toggles">
                 <label class="toggle-chip">
                   <input type="checkbox" id="video-toggle" name="include_video" checked>
-                  <span>Record walkthrough</span>
+                  <span>Record page scroll</span>
                 </label>
                 <label class="toggle-chip">
                   <input type="checkbox" id="stealth-toggle" name="stealth">
@@ -174,7 +174,7 @@
                 <div class="preset-group" aria-label="Quick example URLs">
                   <span class="b3-label">Try</span>
                   <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://b3iq.org/" data-goal="Inspect primary navigation, hero CTA clarity, and responsive layout">b3iq.org</button>
-                  <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://b3iq.org/pricing" data-goal="Inspect pricing tiers, toggle billing cadence, and verify plan cards">b3iq.org/pricing</button>
+                  <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://b3iq.org/pricing" data-goal="Check pricing clarity, the billing toggle and plan cards">b3iq.org/pricing</button>
                   <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://example.com" data-goal="Inspect layout hierarchy, contrast, and link semantics">example.com</button>
                 </div>
               </div>
@@ -208,7 +208,7 @@
         <dl class="capture-list tabular-nums">
           <div><dt>Desktop</dt><dd>1440 × 900</dd></div>
           <div><dt>Mobile</dt><dd>390 × 844</dd></div>
-          <div><dt>Walkthrough</dt><dd id="plan-video">MP4</dd></div>
+          <div><dt>Recording</dt><dd id="plan-video">MP4</dd></div>
         </dl>
       </aside>
       </div>
@@ -299,7 +299,7 @@
               <div class="b3-tabs" role="tablist" aria-label="Captured media views">
                 <button type="button" role="tab" aria-selected="true" class="active" data-media-tab="desktop" id="tab-desktop" title="Desktop 1440×900">Desktop</button>
                 <button type="button" role="tab" aria-selected="false" data-media-tab="mobile" id="tab-mobile" title="Mobile 390×844">Mobile</button>
-                <button type="button" role="tab" aria-selected="false" data-media-tab="video" id="tab-video" title="Playable MP4 walkthrough clip">MP4</button>
+                <button type="button" role="tab" aria-selected="false" data-media-tab="video" id="tab-video" title="Desktop scroll recording">MP4</button>
               </div>
               <div class="stage-toolbar-right">
                 <a class="b3-btn b3-btn-raised" data-size="xs" id="open-gif-link" href="#" target="_blank" rel="noopener noreferrer" title="Open animated GIF" hidden>
@@ -342,11 +342,13 @@
                 <div class="video-frame" id="video-frame" hidden>
                   <div class="video-status-box" id="video-status-box" hidden>
                     <div class="b3-group-label" id="video-status-code">Video render</div>
-                    <div class="placeholder-text" id="video-status-msg">Queueing walkthrough video...</div>
+                    <div class="placeholder-text" id="video-status-msg">Preparing recording…</div>
+                    <button type="button" class="b3-btn b3-btn-raised" data-size="sm" id="video-fallback" hidden></button>
                   </div>
+                  <img id="sample-poster" alt="Sample walkthrough poster" width="100%" hidden>
                   <div class="b3-media-frame video-media-wrap" id="video-media-wrap" hidden>
                     <video id="repro-video" controls playsinline preload="metadata">
-                      <track id="repro-vtt" kind="captions" srclang="en" label="English" default>
+                      <track id="repro-vtt" kind="captions" srclang="en" label="English">
                     </video>
                   </div>
                   <div class="beats-strip" id="beats-strip" hidden></div>

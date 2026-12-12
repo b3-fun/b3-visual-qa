@@ -54,7 +54,8 @@ class MockB3IQState:
         self.infer_fail_vision_status: int | None = None
         self.infer_summary_override: str | None = None
         self.video_poll_count: int = 0
-        self.video_should_fail: bool = False
+        self.video_create_response: tuple[int, dict[str, Any]] | None = None
+        self.video_poll_response: tuple[int, Any] | None = None
         self.screenshot_warnings: list[dict[str, Any]] = []
 
 
@@ -146,13 +147,15 @@ class _MockB3IQServer:
 
                 if path == "/v1/render/videos":
                     state.video_poll_count = 0
+                    if state.video_create_response:
+                        self._send(*state.video_create_response)
+                        return
                     self._send(
                         202,
                         {
                             "id": "vid_repro_01",
                             "status": "queued",
                             "queue_position": 1,
-                            "goal": {"text": body.get("goal", ""), "beats": []},
                         },
                     )
                     return
@@ -231,15 +234,8 @@ class _MockB3IQServer:
                 state.requests.append({"method": "GET", "path": path})
                 if path == "/v1/render/videos/vid_repro_01":
                     state.video_poll_count += 1
-                    if state.video_should_fail:
-                        self._send(
-                            200,
-                            {
-                                "id": "vid_repro_01",
-                                "status": "failed",
-                                "error": {"code": "goal_unplanned", "reason": "no_controls"},
-                            },
-                        )
+                    if state.video_poll_response:
+                        self._send(*state.video_poll_response)
                         return
                     if state.video_poll_count == 1:
                         self._send(
@@ -248,10 +244,6 @@ class _MockB3IQServer:
                                 "id": "vid_repro_01",
                                 "status": "running",
                                 "progress": {"completed": 2, "total": 4, "unit": "steps"},
-                                "goal": {
-                                    "state": "drafted",
-                                    "beats": [{"title": "Nav", "say": "Inspect top navigation and dashboard metrics."}],
-                                },
                             },
                         )
                         return
@@ -261,13 +253,6 @@ class _MockB3IQServer:
                             "id": "vid_repro_01",
                             "status": "succeeded",
                             "progress": {"completed": 4, "total": 4, "unit": "steps"},
-                            "goal": {
-                                "state": "drafted",
-                                "beats": [
-                                    {"title": "Hero", "say": "Inspect primary navigation and heading hierarchy."},
-                                    {"title": "Overflow", "say": "Verify wide panel responsiveness on mobile."},
-                                ],
-                            },
                             "result": {
                                 "duration_ms": 8400,
                                 "width": 1280,
@@ -572,11 +557,11 @@ def test_full_pipeline_sse_video_and_markdown_export(
     assert audit["media"]["video"]["gif_url"].endswith("repro.gif")
     assert audit["media"]["video"]["vtt_url"].endswith("captions.vtt")
     assert audit["media"]["video"]["duration_s"] == 8.4
-    assert len(audit["media"]["video"]["planned_beats"]) == 2
+    assert audit["media"]["video"]["planned_beats"] == []
     assert audit["telemetry"]["ai_triage_status"] == "succeeded"
     assert audit["regression_diff"]["trend"] == "baseline"
 
-    # Verify live Render OpenAPI schemas (dpr, never device_scale_factor; goal without beats; output/style)
+    # Verify live Render OpenAPI schemas (dpr, never device_scale_factor; explicit non-interactive script)
     shot_calls = [r for r in mock_b3iq.state.requests if r["path"] == "/v1/render/screenshots"]
     assert len(shot_calls) == 2
     for sc in shot_calls:
@@ -587,11 +572,20 @@ def test_full_pipeline_sse_video_and_markdown_export(
 
     vid_calls = [r for r in mock_b3iq.state.requests if r["path"] == "/v1/render/videos"]
     assert len(vid_calls) == 1
-    assert "goal" in vid_calls[0]["body"]
-    assert "beats" not in vid_calls[0]["body"]
-    assert vid_calls[0]["body"]["formats"] == ["mp4", "gif", "poster"]
-    assert vid_calls[0]["body"]["output"] == {"width": 1280, "height": 720, "fps": 24}
-    assert vid_calls[0]["body"]["style"]["click_effect"] == "ripple"
+    video_body = vid_calls[0]["body"]
+    focus = "Check navigation and dashboard chart overflow"
+    assert "goal" not in video_body and focus not in json.dumps(video_body)
+    assert any(focus in json.dumps(r["body"]) for r in mock_b3iq.state.requests if r["path"] == "/v1/infer/chat/completions")
+    assert video_body["formats"] == ["mp4", "gif", "poster"]
+    assert video_body["output"] == {"width": 1280, "height": 720, "fps": 24}
+    assert video_body["viewport"] == {"width": 1440, "height": 900}
+    assert video_body["voice"] is None
+    assert video_body["camera"]["style"] == "off"
+    assert video_body["captions"]["burn_in"] == "none"
+    steps = [step for beat in video_body["beats"] for step in beat["do"]]
+    assert [s["kind"] for s in steps] == ["wait", "scroll", "scroll"]
+    assert all("target" not in s for s in steps)
+    assert steps[1]["by"]["y"] > 0 and steps[2]["to"] == {"x": 0, "y": 0}
 
     # Verify stealth proxy flag reached /v1/vision/scrape
     scrape_calls = [r for r in mock_b3iq.state.requests if r["path"] == "/v1/vision/scrape"]
@@ -606,6 +600,46 @@ def test_full_pipeline_sse_video_and_markdown_export(
     assert "Watch MP4" in md_resp.text
     assert "Desktop Screenshot" in md_resp.text
     assert "| **Blocker** |" in md_resp.text
+
+
+@pytest.mark.parametrize("phase", ["create", "poll", "http", "missing_mp4", "canceled", "malformed"])
+def test_recording_failure_keeps_review_and_omits_dom_details(
+    test_client: TestClient, mock_b3iq: _MockB3IQServer, phase: str
+) -> None:
+    error = {
+        "code": "script_step_failed",
+        "detail": 'link "Deploy" is not under the pointer at (153, 363); div.site-chrome-curtain is',
+        "status": 422,
+    }
+    failure = {"id": "vid_repro_01", "status": "failed", "error": error}
+    state = mock_b3iq.state
+    if phase == "create":
+        state.video_create_response = (200, failure)
+    elif phase == "http":
+        state.video_poll_response = (422, error)
+    elif phase == "missing_mp4":
+        state.video_create_response = (200, {"status": "succeeded", "result": {"artifacts": []}})
+    elif phase == "malformed":
+        state.video_poll_response = (200, [])
+    elif phase == "canceled":
+        state.video_poll_response = (200, {"status": "canceled"})
+    else:
+        state.video_poll_response = (200, failure)
+
+    create = test_client.post("/api/audits", json={"url": "https://staging.example.test/dashboard"})
+    audit = _wait_for_audit(test_client, create.json()["id"])
+    assert audit["status"] == "completed" and audit["findings"]
+    assert audit["media"]["desktop_screenshot"]["url"] and audit["media"]["mobile_screenshot"]["url"]
+    clip = audit["media"]["video"]
+    assert clip["status"] == ("canceled" if phase == "canceled" else "failed")
+    assert not clip["mp4_url"]
+    assert "site-chrome-curtain" not in json.dumps(audit)
+    if phase in {"create", "poll", "http"}:
+        assert clip["error_code"] == "script_step_failed"
+        assert clip["error"] == "The page blocked a recording step."
+    assert any(e["event_type"] == "stage_warning" and e["stage"] == "render" for e in audit["events"])
+    assert len([r for r in state.requests if r["path"] == "/v1/render/videos"]) == 1
+    assert state.video_poll_count == (0 if phase in {"create", "missing_mp4"} else 1)
 
 
 def test_consecutive_audits_produce_sqlite_regression_diff_and_delete(

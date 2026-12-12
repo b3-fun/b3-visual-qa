@@ -41,6 +41,18 @@ def _extract_screenshot_media(resp: dict[str, Any], *, label: str, width: int, h
     }
 
 
+# Render errors can include DOM details, selectors and coordinates from the
+# target. Keep only a known reason in audit history, telemetry and SSE events.
+_VIDEO_ERRORS = {
+    "script_step_failed": "The page blocked a recording step.",
+    "goal_unplanned": "A walkthrough could not be planned for this page.",
+    "timed_out": "The recording took too long.",
+    "canceled": "The recording was canceled.",
+    "missing_video": "The recording finished without a playable video.",
+    "unavailable": "The page could not be recorded.",
+}
+
+
 def _extract_video_phase(resp: dict[str, Any], default: str) -> str:
     if resp.get("phase"):
         return str(resp["phase"])
@@ -60,18 +72,18 @@ def _extract_video_phase(resp: dict[str, Any], default: str) -> str:
 
 
 def _extract_video_artifacts(resp: dict[str, Any]) -> dict[str, Any]:
-    result = resp.get("result") or {}
+    result = resp.get("result") if isinstance(resp.get("result"), dict) else {}
     artifacts = result.get("artifacts") or resp.get("artifacts") or []
     mp4_url = None
     gif_url = None
     poster_url = resp.get("poster_url")
     vtt_url = None
-    for art in artifacts:
+    for art in artifacts if isinstance(artifacts, list) else ():
         if not isinstance(art, dict):
             continue
         kind = str(art.get("kind") or art.get("format") or "").lower()
         url = art.get("url")
-        if not url:
+        if not isinstance(url, str) or not url:
             continue
         clean_path = str(url).lower().split("?")[0]
         if kind == "mp4" or (not mp4_url and clean_path.endswith(".mp4")):
@@ -413,123 +425,99 @@ class AuditPipeline:
                     render_warnings=render_warnings,
                 )
 
-            # Optional MP4 walkthrough repro video via B3IQ Render
+            # A recording failure should never discard screenshots or block triage.
             if include_video:
+                video = media["video"]
                 self._emit(
                     audit_id,
                     event_type="video_progress",
                     stage="render",
-                    message=f"Queueing goal-planned MP4 walkthrough via /v1/render/videos...",
-                    payload={"status": "queueing", "goal": goal},
+                    message="Preparing sample poster." if self.settings.demo_mode else "Recording a desktop scroll preview.",
+                    payload={"status": "queueing"},
                 )
-                try:
-                    vid_create, create_ms = await self.client.create_video(final_url, goal=goal)
-                    video_id = str(vid_create.get("id") or "")
-                    vid_status = str(vid_create.get("status") or "queued").lower()
-                    log_call("POST /v1/render/videos", create_ms, "ok", f"job={video_id} ({vid_status})")
 
-                    media["video"].update(
-                        {
-                            "job_id": video_id,
-                            "status": vid_status,
-                            "queue_position": vid_create.get("queue_position"),
-                            "phase": _extract_video_phase(vid_create, "queued"),
-                        }
-                    )
-                    if vid_status in {"succeeded", "completed"}:
-                        media["video"].update(_extract_video_artifacts(vid_create))
-                        media["video"]["status"] = "succeeded"
-                    self.store.update_audit(audit_id, media=media, telemetry=telemetry)
-
-                    poll_deadline = time.monotonic() + self.settings.video_poll_timeout_s
-                    while video_id and media["video"]["status"] not in {"succeeded", "failed", "canceled"}:
-                        if time.monotonic() >= poll_deadline:
-                            media["video"]["status"] = "timed_out"
-                            media["video"]["error"] = (
-                                f"Video job {video_id} did not finish within {int(self.settings.video_poll_timeout_s)}s"
-                            )
-                            self._emit(
-                                audit_id,
-                                event_type="stage_warning",
-                                stage="render",
-                                message=media["video"]["error"],
-                                payload={"video_id": video_id, "status": "timed_out"},
-                            )
-                            break
-
-                        await asyncio.sleep(self.settings.video_poll_interval_s)
-                        vid_poll, poll_ms = await self.client.get_video(video_id)
-                        polled_status = str(vid_poll.get("status") or "running").lower()
-                        phase = _extract_video_phase(vid_poll, polled_status)
-                        extracted = _extract_video_artifacts(vid_poll)
-
-                        if polled_status in {"succeeded", "completed"}:
-                            media["video"].update(extracted)
-                            media["video"]["status"] = "succeeded"
-                            media["video"]["phase"] = "done"
-                            media["video"]["queue_position"] = None
-                            log_call(f"GET /v1/render/videos/{video_id}", poll_ms, "ok", "succeeded")
-                            self.store.update_audit(audit_id, media=media, telemetry=telemetry)
-                            self._emit(
-                                audit_id,
-                                event_type="video_progress",
-                                stage="render",
-                                message="MP4 repro clip rendered and ready for playback.",
-                                payload={"video": media["video"]},
-                            )
-                            break
-                        elif polled_status in {"failed", "canceled"}:
-                            err_obj = vid_poll.get("error")
-                            err_msg = (
-                                err_obj.get("message") or err_obj.get("reason") or str(err_obj)
-                                if isinstance(err_obj, dict)
-                                else str(err_obj or f"Video render {polled_status}")
-                            )
-                            media["video"]["status"] = polled_status
-                            media["video"]["error"] = err_msg
-                            media["video"]["phase"] = polled_status
-                            log_call(f"GET /v1/render/videos/{video_id}", poll_ms, "error", err_msg)
-                            self.store.update_audit(audit_id, media=media, telemetry=telemetry)
-                            self._emit(
-                                audit_id,
-                                event_type="stage_warning",
-                                stage="render",
-                                message=f"MP4 repro video {polled_status}: {err_msg}",
-                                payload={"video": media["video"]},
-                            )
-                            break
-                        else:
-                            media["video"]["status"] = polled_status
-                            media["video"]["phase"] = phase
-                            media["video"]["queue_position"] = vid_poll.get("queue_position")
-                            if extracted["planned_beats"]:
-                                media["video"]["planned_beats"] = extracted["planned_beats"]
-                            self.store.update_audit(audit_id, media=media)
-                            q_note = (
-                                f" (queue #{vid_poll['queue_position']})"
-                                if vid_poll.get("queue_position")
-                                else ""
-                            )
-                            self._emit(
-                                audit_id,
-                                event_type="video_progress",
-                                stage="render",
-                                message=f"Rendering MP4 walkthrough — phase: {phase}{q_note}",
-                                payload={"video": media["video"]},
-                            )
-                except B3IQAPIError as exc:
-                    media["video"]["status"] = "failed"
-                    media["video"]["error"] = exc.message
-                    log_call("POST /v1/render/videos", 0.0, "error", exc.message)
-                    telemetry.setdefault("warnings", []).append(exc.to_dict())
+                def video_failure(reason: str, status: str = "failed") -> None:
+                    code = reason if reason in _VIDEO_ERRORS else "unavailable"
+                    message = _VIDEO_ERRORS[code]
+                    video.update(status=status, phase=status, error_code=code, error=message, queue_position=None)
+                    warning = {"stage": "render", "code": code, "message": message}
+                    telemetry.setdefault("warnings", []).append(warning)
                     self.store.update_audit(audit_id, media=media, telemetry=telemetry)
                     self._emit(
-                        audit_id,
-                        event_type="stage_warning",
-                        stage="render",
-                        message=f"MP4 repro clip unavailable: {exc.message}",
-                        payload=exc.to_dict(),
+                        audit_id, event_type="stage_warning", stage="render",
+                        message=message, payload={"video": video},
                     )
+
+                endpoint = "POST /v1/render/videos"
+                try:
+                    job, elapsed = await self.client.create_video(final_url)
+                    video_id = job.get("id") if isinstance(job, dict) else None
+                    video["job_id"] = video_id
+                    deadline = time.monotonic() + self.settings.video_poll_timeout_s
+                    # A create response may already be terminal. Handle both
+                    # responses identically and never resubmit a failed job.
+                    while True:
+                        if not isinstance(job, dict):
+                            video_failure("unavailable")
+                            log_call(endpoint, elapsed, "error", video["error"])
+                            break
+                        status = str(job.get("status") or "queued").lower()
+                        if status in {"failed", "canceled", "cancelled", "timed_out", "expired"}:
+                            error = job.get("error")
+                            code = str(error.get("code")) if isinstance(error, dict) else "unavailable"
+                            if status in {"canceled", "cancelled"}:
+                                video_failure("canceled", "canceled")
+                            elif status == "timed_out":
+                                video_failure("timed_out", "timed_out")
+                            else:
+                                video_failure(code)
+                            log_call(endpoint, elapsed, "error", video["error"])
+                            break
+                        extracted = _extract_video_artifacts(job)
+                        if status in {"succeeded", "completed"}:
+                            if not extracted["mp4_url"] and not (self.settings.demo_mode and extracted["poster_url"]):
+                                video_failure("missing_video")
+                                log_call(endpoint, elapsed, "error", video["error"])
+                                break
+                            video.update(extracted, status="succeeded", phase="done", queue_position=None)
+                            log_call(endpoint, elapsed, "ok", "succeeded")
+                            self.store.update_audit(audit_id, media=media, telemetry=telemetry)
+                            self._emit(
+                                audit_id, event_type="video_progress", stage="render",
+                                message="Desktop recording ready." if video["mp4_url"] else "Sample poster ready.",
+                                payload={"video": video},
+                            )
+                            break
+                        if not isinstance(video_id, str) or not video_id:
+                            video_failure("unavailable")
+                            log_call(endpoint, elapsed, "error", video["error"])
+                            break
+                        phase = _extract_video_phase(job, status)
+                        video.update(status=status, phase=phase, queue_position=job.get("queue_position"))
+                        if extracted["planned_beats"]:
+                            video["planned_beats"] = extracted["planned_beats"]
+                        log_call(endpoint, elapsed, "ok", phase)
+                        self.store.update_audit(audit_id, media=media)
+                        self._emit(
+                            audit_id, event_type="video_progress", stage="render",
+                            message="Preparing sample poster." if self.settings.demo_mode else "Recording desktop preview.",
+                            payload={"video": video},
+                        )
+                        remaining = deadline - time.monotonic()
+                        if remaining <= self.settings.video_poll_interval_s:
+                            video_failure("timed_out", "timed_out")
+                            break
+                        await asyncio.sleep(self.settings.video_poll_interval_s)
+                        endpoint = f"GET /v1/render/videos/{video_id}"
+                        job, elapsed = await asyncio.wait_for(self.client.get_video(video_id), deadline - time.monotonic())
+                except asyncio.TimeoutError:
+                    video_failure("timed_out", "timed_out")
+                except B3IQAPIError as exc:
+                    if exc.code == "upstream_timeout":
+                        video_failure("timed_out", "timed_out")
+                    else:
+                        video_failure(exc.code)
+                    log_call(endpoint, 0.0, "error", video["error"])
 
             render_ms = round((time.perf_counter() - render_t0) * 1000.0, 1)
             telemetry["stages"]["render_ms"] = render_ms

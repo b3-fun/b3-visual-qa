@@ -1080,7 +1080,7 @@ def render_issue_markdown(audit: dict[str, Any]) -> str:
         )
     lines.append(f"- **Regression Status:** {delta_str}")
     if audit.get("goal"):
-        lines.append(f"- **Walkthrough Goal:** {audit['goal']}")
+        lines.append(f"- **Review focus:** {audit['goal']}")
     if audit.get("http_status"):
         lines.append(f"- **HTTP Status:** `{audit['http_status']}`")
     lines.append("")
@@ -1103,7 +1103,7 @@ def render_issue_markdown(audit: dict[str, Any]) -> str:
         media_lines.append(f"- **Mobile Screenshot (390×844):** [Open PNG]({mobile['url']})")
     if video.get("mp4_url"):
         dur = f" ({video['duration_s']:.1f}s)" if isinstance(video.get("duration_s"), (int, float)) else ""
-        media_lines.append(f"- **MP4 Repro Clip{dur}:** [Watch MP4]({video['mp4_url']})")
+        media_lines.append(f"- **Desktop recording{dur}:** [Watch MP4]({video['mp4_url']})")
     if video.get("vtt_url"):
         media_lines.append(f"- **Captions (WebVTT):** [Download VTT]({video['vtt_url']})")
     if media_lines:

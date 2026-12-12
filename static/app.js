@@ -449,9 +449,10 @@
     } else if (type === "video_progress") {
       if (demo) activity.log("Sample", "Loading walkthrough preview");
       else if (payload?.status === "queueing") activity.log("Render", "Requesting walkthrough video");
-      else if (payload?.status === "succeeded") activity.log("Render", "Walkthrough ready", "success");
+      else if (payload?.video?.mp4_url) activity.log("Render", "Recording ready", "success");
     } else if (type === "stage_warning") {
       if (stage === "triage") activity.log("Checks", "Using static findings only", "warning");
+      else if (payload?.video) activity.log(demo ? "Sample" : "Render", "Recording unavailable", "warning");
       else if (stage === "render") activity.log(demo ? "Sample" : "Render", "Some media unavailable", "warning");
     }
   }
@@ -934,6 +935,39 @@
     }
   }
 
+  function videoUnavailable(message) {
+    el.videoMediaWrap.hidden = true;
+    el.videoStatusBox.hidden = false;
+    el.videoStatusCode.textContent = "Video unavailable";
+    el.videoStatusMsg.textContent = message;
+    el.openArtifactLink.hidden = true;
+    el.stageMetaFooter.textContent = "MP4 · Unavailable";
+    const media = state.activeAudit?.media;
+    const view = media?.desktop_screenshot?.url ? "desktop" : media?.mobile_screenshot?.url ? "mobile" : null;
+    const fallback = $("video-fallback");
+    fallback.hidden = !view;
+    if (view) {
+      fallback.textContent = `View ${view} screenshot`;
+      fallback.onclick = () => {
+        const tab = $("tab-" + view);
+        tab.click();
+        tab.focus({ preventScroll: true });
+      };
+    }
+  }
+
+  // Older saved audits may contain a stringified upstream error with page
+  // text and selectors. Never display that payload, even as a fallback.
+  function recordingMessage(video) {
+    if (video.status === "timed_out") return "The recording took too long.";
+    if (["canceled", "cancelled"].includes(video.status)) return "The recording was canceled.";
+    const code = video.error_code || video.error?.code;
+    if (code === "script_step_failed" || String(video.error).includes("script_step_failed")) {
+      return "The page blocked a recording step.";
+    }
+    return "The recorder couldn’t capture this page.";
+  }
+
   function renderMediaStage() {
     const a = state.activeAudit;
     const media = a.media || {};
@@ -951,6 +985,9 @@
     el.desktopFrame.hidden = true;
     el.mobileFrame.hidden = true;
     el.videoFrame.hidden = true;
+    $("sample-poster").hidden = true;
+    $("video-fallback").hidden = true;
+    if (state.activeMediaTab !== "video") el.reproVideo.pause();
     el.openGifLink.hidden = true;
     el.openArtifactLink.hidden = true;
     el.expandMediaBtn.hidden = true;
@@ -1045,27 +1082,28 @@
         el.reproVtt.removeAttribute("src");
         el.videoMediaWrap.hidden = true;
         el.videoStatusBox.hidden = false;
-        if (!video.enabled || video.status === "skipped") {
-          el.videoStatusCode.textContent = "Video skipped";
-          el.videoStatusMsg.textContent = "MP4 walkthrough was disabled for this run. Enable it in New audit to record a clip.";
+        if (video.enabled === false || video.status === "skipped") {
+          el.videoStatusCode.textContent = "Recording off";
+          el.videoStatusMsg.textContent = "Enable recording in a new audit to capture a page scroll.";
+          el.stageMetaFooter.textContent = "Skipped";
+        } else if (sample && video.status === "succeeded" && video.poster_url) {
+          el.videoStatusBox.hidden = true;
+          $("sample-poster").src = video.poster_url;
+          $("sample-poster").hidden = false;
+          el.stageMetaFooter.textContent = "Sample poster";
         } else if (a.status === "failed" && (!video.status || video.status === "pending")) {
-          el.videoStatusCode.textContent = "Video unavailable";
-          el.videoStatusMsg.textContent = "Audit failed before walkthrough video capture started.";
-        } else if (video.status === "failed" || video.status === "timed_out" || video.status === "canceled") {
-          el.videoStatusCode.textContent = `Video ${video.status}`;
-          el.videoStatusMsg.textContent = video.error || "Walkthrough video could not be rendered for this page.";
-        } else if (video.status === "succeeded" && video.poster_url) {
-          el.videoStatusCode.textContent = "Demo poster";
-          el.videoStatusMsg.textContent = "Demo mode completed without a binary MP4 stream.";
+          videoUnavailable("The audit stopped before recording began.");
+        } else if (a.status === "completed" || ["failed", "timed_out", "canceled", "cancelled", "succeeded"].includes(video.status)) {
+          videoUnavailable(recordingMessage(video));
         } else {
-          el.videoStatusCode.textContent = "Rendering video";
-          const q = video.queue_position ? ` (queue #${video.queue_position})` : "";
-          el.videoStatusMsg.textContent = `Planning and encoding walkthrough clip${q}...`;
+          el.videoStatusCode.textContent = sample ? "Preparing poster" : "Recording desktop";
+          const q = Number.isInteger(video.queue_position) ? ` · Queue #${video.queue_position}` : "";
+          el.videoStatusMsg.textContent = sample ? "Loading the sample preview…" : "Capturing the first screen and a short scroll…";
+          el.stageMetaFooter.textContent = (sample ? "Poster" : "MP4") + q;
         }
-        el.stageMetaFooter.textContent = `MP4 · ${a.status === "failed" && video.status === "pending" ? "Unavailable" : video.status || "Pending"}`;
       }
 
-      const beats = video.planned_beats || [];
+      const beats = video.mp4_url ? video.planned_beats || [] : [];
       if (beats.length > 0) {
         el.beatsStrip.hidden = false;
         el.beatsStrip.innerHTML = beats
@@ -1596,13 +1634,9 @@
       showToast("Screenshot URL expired or could not be loaded — click Re-run to recapture");
     });
     el.reproVideo.addEventListener("error", () => {
-      if (!el.reproVideo.getAttribute("src")) return;
-      el.videoMediaWrap.hidden = true;
-      el.videoStatusBox.hidden = false;
-      el.videoStatusCode.textContent = "Video unavailable";
-      el.videoStatusMsg.textContent =
-        "The signed MP4 URL expired or could not be played. Click Re-run to capture a fresh clip.";
-      el.stageMetaFooter.textContent = "MP4 · Load failed";
+      const src = el.reproVideo.getAttribute("src");
+      if (state.activeMediaTab !== "video" || !src || src !== state.activeAudit?.media?.video?.mp4_url) return;
+      videoUnavailable("The clip expired or couldn’t be played.");
     });
 
     document.querySelectorAll("[data-sev-filter]").forEach((btn) => {
