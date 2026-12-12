@@ -1220,9 +1220,7 @@ body {
 #locate-issue { margin-left:auto; color:var(--hp4-accent-text) }
 .topbar-domain-title { overflow-wrap:anywhere; }
 @media (max-width:640px) {
-  #theme-toggle-btn { position:absolute; top:16px; right:14px; }
-  .topbar-left { max-width:calc(100% - 36px); }
-  .topbar-right { gap:6px; }
+  .topbar-right { gap:6px; margin-left:auto; }
   .topbar-right .b3-vdiv { display:none; }
   .stage-toolbar-right, .stage-head { gap:6px; }
   .findings-filter-bar .b3-tabs { max-width:100%; overflow:auto; }

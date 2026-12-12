@@ -331,17 +331,14 @@
     }
   }
 
-  async function refreshHistory(selectFirstIfEmpty = false) {
+  // The list is shared. Only an explicit selection may open a saved audit.
+  async function refreshHistory() {
     try {
       const q = el.historyFilter.value.trim();
       const qs = q ? `?q=${encodeURIComponent(q)}&limit=60` : "?limit=60";
       const data = await apiJson(`./api/audits${qs}`);
       state.audits = data.items || [];
       renderHistoryList();
-      if (selectFirstIfEmpty && !state.activeAudit && state.audits.length > 0) {
-        const preferred = state.audits.find((item) => item.status === "completed") || state.audits[0];
-        await loadAudit(preferred.id);
-      }
     } catch {}
   }
 
@@ -454,7 +451,7 @@
       state.activeMediaTab = "desktop";
       state.launcherOpen = false;
       renderActiveAudit();
-      await refreshHistory(false);
+      await refreshHistory();
       connectStream(created.id);
       el.rail.classList.remove("is-open");
     } catch (err) {
@@ -523,7 +520,7 @@
       } else if (data.event_type === "audit_completed" || data.event_type === "audit_failed") {
         closeStream();
         await syncAuditSnapshot(auditId);
-        await refreshHistory(false);
+        await refreshHistory();
       }
     };
 
@@ -566,7 +563,7 @@
         if (fresh.status === "completed" || fresh.status === "failed") {
           closeStream();
           if (wasActive) {
-            await refreshHistory(false);
+            await refreshHistory();
           }
         }
       }
@@ -1403,7 +1400,7 @@
       });
     });
 
-    el.historyFilter.addEventListener("input", () => refreshHistory(false));
+    el.historyFilter.addEventListener("input", () => refreshHistory());
 
     el.historyList.addEventListener("click", async (e) => {
       const delBtn = e.target.closest("[data-delete-id]");
@@ -1417,7 +1414,7 @@
             state.activeAudit = null;
             renderActiveAudit();
           }
-          await refreshHistory(true);
+          await refreshHistory();
           showToast("Audit deleted");
         } catch (err) {
           showToast(`Delete failed: ${err.message}`);
@@ -1620,5 +1617,5 @@
   bindEvents();
   refreshHealth();
   refreshMonitor();
-  refreshHistory(true);
+  refreshHistory();
 })();
