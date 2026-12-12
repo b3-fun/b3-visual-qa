@@ -20,6 +20,13 @@ def generate_audit_id() -> str:
     return f"qa_{secrets.token_hex(6)}"
 
 
+# Older records have a scrape tier but no explicit execution mode. Unknown
+# histories stay readable without being used as a live regression baseline.
+_MODE_SQL = """COALESCE(json_extract(telemetry_json, '$.demo_mode'),
+    CASE WHEN json_extract(telemetry_json, '$.scrape_tier') IS NOT NULL
+    THEN json_extract(telemetry_json, '$.scrape_tier') = 'demo' END)"""
+
+
 class AuditStore:
     """Thread-safe SQLite store for Visual QA audits, media artifacts, diffs, and live events."""
 
@@ -43,6 +50,14 @@ class AuditStore:
             self._conn.execute("PRAGMA busy_timeout = 5000;")
             self._conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS daily_monitor (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    url TEXT NOT NULL,
+                    demo INTEGER NOT NULL,
+                    next_run INTEGER NOT NULL,
+                    last_skip TEXT
+                );
+
                 CREATE TABLE IF NOT EXISTS audits (
                     id TEXT PRIMARY KEY,
                     url TEXT NOT NULL,
@@ -131,6 +146,60 @@ class AuditStore:
                     self._conn.close()
                     self._conn = None
 
+    def finish_interrupted_audits(self) -> None:
+        # This deployment uses one worker. No job survives a process exit.
+        with self._lock, self.conn:
+            self.conn.execute(
+                """UPDATE audits SET status = 'failed', current_stage = 'failed', updated_at = ?, error_json = ?
+                   WHERE status IN ('queued', 'running')""",
+                (utc_now_iso(), json.dumps({"stage": "pipeline", "code": "interrupted",
+                                            "message": "Service restarted before this audit finished."})),
+            )
+
+    def get_monitor(self) -> dict[str, Any] | None:
+        with self._lock:
+            row = self.conn.execute("SELECT * FROM daily_monitor").fetchone()
+            return dict(row) if row else None
+
+    def enable_monitor(self, url: str, demo: bool, next_run: int) -> None:
+        with self._lock, self.conn:
+            self.conn.execute(
+                "INSERT INTO daily_monitor (id, url, demo, next_run) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+                (url, demo, next_run),
+            )
+
+    def advance_monitor(self, config: dict[str, Any], next_run: int, skip: str | None) -> bool:
+        with self._lock, self.conn:
+            cur = self.conn.execute(
+                """UPDATE daily_monitor SET next_run = ?, last_skip = ?
+                   WHERE url = ? AND demo = ? AND next_run = ?""",
+                (next_run, skip, config["url"], config["demo"], config["next_run"]),
+            )
+            return cur.rowcount == 1
+
+    def stop_monitor(self) -> None:
+        with self._lock, self.conn:
+            self.conn.execute("DELETE FROM daily_monitor")
+
+    def active_or_recent(self, normalized_url: str, since: datetime) -> bool:
+        with self._lock:
+            row = self.conn.execute(
+                """SELECT 1 FROM audits WHERE normalized_url = ?
+                   AND (status IN ('queued', 'running') OR updated_at >= ?) LIMIT 1""",
+                (normalized_url, since.isoformat().replace("+00:00", "Z")),
+            ).fetchone()
+            return row is not None
+
+    def latest_summary(self, normalized_url: str, *, demo_mode: bool) -> dict[str, Any] | None:
+        with self._lock:
+            row = self.conn.execute(
+                f"""SELECT * FROM audits WHERE normalized_url = ?
+                    AND ({_MODE_SQL} = ? OR ({_MODE_SQL} IS NULL AND status = 'failed'))
+                    ORDER BY created_at DESC LIMIT 1""",
+                (normalized_url, demo_mode),
+            ).fetchone()
+            return self._row_to_summary(row) if row else None
+
     def create_audit(
         self,
         *,
@@ -139,6 +208,8 @@ class AuditStore:
         goal: str,
         include_video: bool,
         stealth: bool,
+        scheduled: bool = False,
+        demo_mode: bool | None = None,
     ) -> dict[str, Any]:
         audit_id = generate_audit_id()
         now = utc_now_iso()
@@ -161,6 +232,8 @@ class AuditStore:
             },
         }
         initial_telemetry = {
+            "scheduled": scheduled,
+            "demo_mode": demo_mode,
             "stages": {},
             "calls": [],
             "warnings": [],
@@ -351,18 +424,20 @@ class AuditStore:
         normalized_url: str,
         *,
         exclude_audit_id: str,
+        demo_mode: bool,
     ) -> dict[str, Any] | None:
         with self._lock:
             row = self.conn.execute(
-                """
+                f"""
                 SELECT * FROM audits
                 WHERE normalized_url = ?
+                  AND {_MODE_SQL} = ?
                   AND status = 'completed'
                   AND id != ?
                 ORDER BY completed_at DESC, created_at DESC
                 LIMIT 1
                 """,
-                (normalized_url, exclude_audit_id),
+                (normalized_url, demo_mode, exclude_audit_id),
             ).fetchone()
         return None if row is None else self._row_to_dict(row)
 
@@ -373,6 +448,9 @@ class AuditStore:
             return cur.rowcount > 0
 
     def _row_to_dict(self, row: sqlite3.Row) -> dict[str, Any]:
+        telemetry = json.loads(row["telemetry_json"] or "{}")
+        if telemetry.get("demo_mode") is None and telemetry.get("scrape_tier"):
+            telemetry["demo_mode"] = telemetry["scrape_tier"] == "demo"
         findings = json.loads(row["findings_json"] or "[]")
         counts = {"Blocker": 0, "Major": 0, "Minor": 0, "Pass": 0}
         for item in findings:
@@ -402,7 +480,7 @@ class AuditStore:
             "regression_diff": json.loads(row["regression_diff_json"])
             if row["regression_diff_json"]
             else None,
-            "telemetry": json.loads(row["telemetry_json"] or "{}"),
+            "telemetry": telemetry,
             "error": json.loads(row["error_json"]) if row["error_json"] else None,
             "previous_audit_id": row["previous_audit_id"],
             "created_at": row["created_at"],
@@ -433,6 +511,10 @@ class AuditStore:
             "stealth": full["stealth"],
             "has_screenshot": bool(desktop.get("url")),
             "has_video": bool(video.get("mp4_url")),
+            "scheduled": bool(full["telemetry"].get("scheduled")),
+            "demo_mode": full["telemetry"].get("demo_mode"),
+            "new_count": len(diff.get("new_findings") or []),
+            "resolved_count": len(diff.get("resolved_findings") or []),
             "regression_trend": diff.get("trend", "baseline"),
             "score_delta": diff.get("score_delta", 0),
             "created_at": full["created_at"],

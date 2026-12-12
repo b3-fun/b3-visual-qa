@@ -1057,6 +1057,8 @@ def render_issue_markdown(audit: dict[str, Any]) -> str:
 
     lines: list[str] = []
     lines.append(f"## Visual QA Report: {url}")
+    if (audit.get("telemetry") or {}).get("demo_mode"):
+        lines.extend(["", "> Sample report. Captures, timings and findings are simulated. The URL was not visited."])
     lines.append("")
     delta_str = "Baseline run"
     if diff.get("has_previous"):

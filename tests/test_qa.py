@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import threading
 import time
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -18,7 +20,7 @@ from app.analyzer import (
     reconcile_release_readiness_summary,
     render_issue_markdown,
 )
-from app.config import Settings
+from app.config import Settings, load_settings
 from app.main import create_app
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -867,8 +869,6 @@ def test_retry_backoff_multimodal_502_fallback_and_b3os_env_fallbacks(
     mock_b3iq: _MockB3IQServer,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.config import load_settings
-
     # Verify B3OS_* fallbacks and in-sandbox key suppression
     monkeypatch.delenv("B3IQ_API_URL", raising=False)
     monkeypatch.delenv("B3IQ_API_KEY", raising=False)
@@ -955,3 +955,142 @@ def test_delete_active_audit_cancels_cleanly_without_fk_error(
     assert del_resp.json()["deleted"] is True
     assert test_client.get(f"/api/audits/{audit_id}").status_code == 404
 
+
+def test_monitor_off_by_default_and_capture_routine_is_manual(test_client: TestClient) -> None:
+    status = test_client.get("/api/monitor").json()
+    assert not status["available"] and not status["enabled"]
+    assert status["next_run_at"] is None
+    assert test_client.put("/api/monitor", json={"url": "example.com"}).status_code == 403
+    spec = test_client.get("/api/routines/nightly-audit").json()
+    assert spec["schedule"] == "Manual only"
+    assert "cron:" not in spec["definition"]
+
+
+def test_monitor_opt_in_restart_and_comparison(tmp_path: Path, mock_b3iq: _MockB3IQServer) -> None:
+    target = {"url": "https://example.com/plans"}
+    key = "test-only-monitor-key-123456"
+    headers = {"X-QA-Monitor-Key": key}
+    settings = replace(
+        load_settings(), data_dir=tmp_path, demo_mode=False,
+        b3iq_api_url=mock_b3iq.base_url, b3iq_api_key="", monitor_key=key,
+    )
+    mock_b3iq.state.reset()
+    with TestClient(create_app(settings)) as client:
+        assert client.put("/api/monitor", json=target).status_code == 403
+        for invalid in ["127.0.0.1", "localhost", "file:///etc", "https://name:x@example.org",
+                        "example.local", "https://example.com:8080", "foo.internal", "0x7f.0.0.1"]:
+            assert client.put("/api/monitor", json={"url": invalid}, headers=headers).status_code == 422
+        saved = client.put("/api/monitor", json=target, headers=headers)
+        assert saved.status_code == 200 and key not in saved.text
+        due = datetime.fromisoformat(saved.json()["next_run_at"])
+        assert due.hour == 6 and due.minute == 0
+        assert client.put("/api/monitor", json=target, headers=headers).json() == saved.json()
+        assert client.put("/api/monitor", json={"url": "example.org"}, headers=headers).status_code == 409
+        assert not mock_b3iq.state.requests
+
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/api/monitor").json() == saved.json()
+        monitor = client.app.state.monitor
+
+        def tick(now: datetime) -> None:
+            client.portal.call(monitor.tick, now)
+
+        tick(due - timedelta(seconds=1))
+        assert not mock_b3iq.state.requests
+        tick(due)
+        tick(due)
+        audit_id = client.get("/api/monitor").json()["latest"]["id"]
+        baseline = _wait_for_audit(client, audit_id)
+        assert baseline["status"] == "completed" and not baseline["include_video"]
+        assert not baseline["regression_diff"]["has_previous"]
+        assert baseline["telemetry"]["scheduled"]
+        assert [r["path"] for r in mock_b3iq.state.requests].count("/v1/vision/scrape") == 1
+        assert not any("/videos" in r["path"] for r in mock_b3iq.state.requests)
+
+        mock_b3iq.state.scrape_html = '''<!doctype html><html lang="en"><head><title>Plans</title>
+        <meta name="viewport" content="width=device-width,initial-scale=1"></head>
+        <body><main><input type="email"></main></body></html>'''
+        tick(due + timedelta(days=1))
+        second = client.get("/api/monitor").json()["latest"]["id"]
+        report = _wait_for_audit(client, second)
+        assert report["previous_audit_id"] == audit_id
+        latest = client.get("/api/monitor").json()["latest"]
+        assert latest["new_count"] and latest["resolved_count"]
+        assert latest["scheduled"] and latest["id"] == second
+
+        # A manual check close to the daily slot suppresses duplicate work.
+        store = client.app.state.store
+        now = datetime.now(timezone.utc)
+        slot = store.get_monitor()
+        assert store.advance_monitor(slot, int(now.timestamp()), None)
+        assert not store.advance_monitor(slot, int(now.timestamp()), None)
+        tick(now)
+        assert "recent" in client.get("/api/monitor").json()["last_skip"]
+        assert client.get("/api/audits").json()["total"] == 2
+        assert client.delete("/api/monitor", headers={"X-QA-Monitor-Key": "wrong"}).status_code == 403
+        assert not client.delete("/api/monitor", headers=headers).json()["enabled"]
+        tick(due + timedelta(days=2))
+        assert client.get("/api/audits").json()["total"] == 2
+
+    with TestClient(create_app(settings)) as client:
+        assert not client.get("/api/monitor").json()["enabled"]
+
+
+def test_monitor_missed_slot_and_demo_isolation(tmp_path: Path) -> None:
+    cfg = replace(load_settings(), data_dir=tmp_path, demo_mode=True, monitor_key="")
+    with TestClient(create_app(cfg)) as client:
+        assert client.put("/api/monitor", json={"url": "example.org"}).json()["enabled"]
+        store = client.app.state.store
+        now = datetime.now(timezone.utc)
+        store.advance_monitor(store.get_monitor(), int((now - timedelta(days=3)).timestamp()), None)
+        stale = store.create_audit(
+            url="https://example.org", normalized_url="https://example.org/",
+            goal="test", include_video=False, stealth=False, scheduled=True,
+        )
+
+    with TestClient(create_app(cfg)) as client:
+        status = client.get("/api/monitor").json()
+        assert status["last_skip"] and datetime.fromisoformat(status["next_run_at"]) > now
+        assert status["latest"]["id"] == stale["id"] and status["latest"]["status"] == "failed"
+        assert client.get("/api/audits").json()["total"] == 1
+
+    live = replace(cfg, demo_mode=False, monitor_key="valid-key-for-live-mode-test")
+    with TestClient(create_app(live)) as client:
+        status = client.get("/api/monitor").json()
+        assert status["available"] and not status["enabled"]
+
+
+def test_monitor_key_removal_disarms_schedule(tmp_path: Path) -> None:
+    key = "operator-key-removal-test-123"
+    cfg = replace(load_settings(), data_dir=tmp_path, demo_mode=False, monitor_key=key)
+    with TestClient(create_app(cfg)) as client:
+        saved = client.put("/api/monitor", json={"url": "example.org"}, headers={"X-QA-Monitor-Key": key})
+        assert saved.json()["enabled"]
+    with TestClient(create_app(replace(cfg, monitor_key=""))) as client:
+        assert not client.get("/api/monitor").json()["enabled"]
+    with TestClient(create_app(cfg)) as client:
+        assert not client.get("/api/monitor").json()["enabled"]
+
+
+def test_audit_baselines_isolate_samples_and_retain_legacy_history(tmp_path: Path) -> None:
+    from app.db import AuditStore
+
+    store = AuditStore(tmp_path / "history.db")
+    store.init()
+    try:
+        url = "https://example.com/pricing"
+        def row(mode):
+            return store.create_audit(
+                url=url, normalized_url=url, goal="test", include_video=False, stealth=False, demo_mode=mode,
+            )["id"]
+        live, demo, legacy = row(False), row(True), row(None)
+        for key in [live, demo, legacy]:
+            store.update_audit(key, status="completed")
+        store.update_audit(legacy, telemetry={"scrape_tier": "demo"})
+        assert store.latest_summary(url, demo_mode=False)["id"] == live
+        assert store.get_previous_completed_audit(url, exclude_audit_id=demo, demo_mode=True)["id"] == legacy
+        assert store.get_previous_completed_audit(url, exclude_audit_id=live, demo_mode=False) is None
+        assert "simulated" in render_issue_markdown(store.get_audit(legacy))
+        assert "simulated" not in render_issue_markdown(store.get_audit(live))
+    finally:
+        store.close()

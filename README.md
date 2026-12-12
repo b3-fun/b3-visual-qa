@@ -1,6 +1,6 @@
-<p align="center">
-  <img src="./assets/hero-banner.png" alt="Visual QA Studio on B3IQ" width="880" />
-</p>
+# Visual QA
+
+**Can a mobile visitor tap Start trial?** Choose **Run sample audit** in demo mode, open the mobile finding and select **Locate issue**. The sample highlights a button that shrinks to 30 pixels tall. Export the finding as Markdown for a release ticket.
 
 <p align="center">
   <a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-visual-qa">
@@ -20,80 +20,43 @@
 </p>
 
 <p align="center">
-  <a href="https://visual-qa.b3iq.app"><b>Live App</b></a> &middot;
-  <a href="#live-walkthrough">Demo</a> &middot;
-  <a href="#architecture">Architecture</a> &middot;
-  <a href="#b3iq-vs-diy-stack">B3IQ vs. DIY</a> &middot;
-  <a href="#quickstart">Quickstart</a> &middot;
-  <a href="https://b3iq.org/platform/templates">All Templates</a>
+  <img src="./assets/preview.png" alt="Sample pricing page with the mobile Start trial button highlighted beside the finding" width="1040" />
 </p>
 
-Scrapes any live URL with Managed Browsers, runs 20 deterministic DOM, accessibility, and contrast checks, and records desktop/mobile captures plus an autonomous MP4/GIF repro video via B3IQ Render. Regressions and scores persist across runs in SQLite.
+Run a second audit of the same URL after a release to see new, persistent and resolved findings. The comparison matches rule IDs or AI review titles. Findings can change even if the pixels stay the same.
 
-<p align="center">
-  <img src="./assets/preview.png" alt="Visual QA Studio live on B3IQ" width="880" />
-</p>
+## Run locally
 
-## Live Walkthrough
-
-<p align="center">
-  <img src="./assets/demo.gif" alt="Visual QA Studio animated walkthrough on visual-qa.b3iq.app" width="880" />
-</p>
-
-<p align="center"><em>Running 20 accessibility checks and capturing a goal-driven walkthrough on visual-qa.b3iq.app.</em></p>
-
-## Architecture
-
-<p align="center">
-  <img src="./assets/architecture.png" alt="Visual QA Studio B3IQ architecture" width="880" />
-</p>
-
-<p align="center"><em>Combines Managed Browsers, Retina screenshots, goal-driven Render video, and nightly regression tracking in one manifest.</em></p>
-
-## B3IQ vs. DIY Stack
-
-<p align="center">
-  <img src="./assets/stack-comparison.png" alt="B3IQ vs. DIY Stack — Visual QA Studio" width="880" />
-</p>
-
-<p align="center"><em>Right-sized 512 MiB B3IQ service with Qwen 3.5 9B FP8 token parity (Dec 2026 list prices; solo hobby free tiers differ). Methodology and raw JSON in <a href="https://github.com/b3-fun/b3-platform-benchmarks">b3-fun/b3-platform-benchmarks</a>.</em></p>
-
-<details>
-<summary><strong>View full 3-tier cost breakdown (Solo / Team / Scale)</strong></summary>
-
-<br/>
-
-| Stack | Vendors | External Keys | Solo (100/mo) | Team (1,000/mo · 4 devs) | Scale (10,000/mo · 5 devs) |
-| :--- | :---: | :---: | ---: | ---: | ---: |
-| **B3IQ Platform** (`512 MiB` · `b3iq.yaml`) | **1** | **0** | `$16.06` | **`$109.72`** | `$488.02` |
-| **Vercel + Turso + Browserless + Remotion + AWS Lambda/S3 + OpenRouter** | 6 | 5 | `$0.79` | `$241.88` | `$447.83` |
-| **Railway + Browserless + Remotion + AWS Lambda/S3 + OpenRouter** | 5 | 4 | `$5.79` | `$152.88` | `$338.83` |
-
-</details>
-
-## Quickstart
+From the repository root with Python 3.11 or newer, run
 
 ```bash
-# Deploy directly from GitHub on B3IQ (zero secrets required)
-npx b3iq deploy https://github.com/b3-fun/b3-visual-qa
-
-# Local tests & offline demo
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
-.venv/bin/pytest -q
-DEMO_MODE=1 .venv/bin/uvicorn app.main:app --port 8000
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt pytest
+.venv/bin/python -m pytest -q
+DEMO_MODE=1 DATA_DIR=./data/demo .venv/bin/python -m uvicorn app.main:app --port 8000
 ```
 
-<details>
-<summary><strong>20 checks, API & CI evals</strong></summary>
+Open [localhost:8000](http://localhost:8000). **Demo mode** uses a simulated pricing page and saved captures. Changing the URL only changes its label. Use a separate data directory for live reports.
 
-<br/>
+## Deploy and monitor a page
 
-- **20 deterministic checks:** Viewport meta, `<html lang>`, `<title>`, heading hierarchy, `<main>` landmark, image `alt`, empty buttons, unlabeled inputs, broken anchors, contrast, and layout signals.
-- **Endpoints:** `GET /healthz`, `POST /api/audits`, `GET /api/audits/:id/stream` (SSE), `POST /api/eval`.
-- **Honest cost note:** At 10,000+ MP4 walkthroughs/month, DIY Remotion on AWS Lambda can cost less than managed Render; B3IQ eliminates 5–6 vendors and 4–5 API keys.
-- **CI evals:** `b3iq.yaml` runs `evals/cases.jsonl` against `POST /api/eval` on PRs.
+Deploy your fork with [b3iq.yaml](./b3iq.yaml). The service uses B3IQ Managed Browsers, Render and model inference. Its single worker stores audits and the schedule on the mounted SQLite volume.
 
-</details>
+1. Run a manual audit for a baseline. Video is optional.
+2. To allow scheduling, set **QA_MONITOR_KEY** as a private environment secret on the QA service. Use a random value of at least 24 characters, for example from `openssl rand -hex 32`. Restart the service. No checks start automatically.
+3. Open **Monitor**, enter the public URL and operator key, and choose **Start daily checks**. Demo mode skips the key. The first scheduled check runs at the next 06:00 UTC while the service is awake.
+4. Open **Daily on** to see the next check in local time or open the latest report. Select the change count under Findings to inspect the comparison. **Stop daily checks** keeps prior reports and lets any active audit finish. Stop before switching targets.
+
+One page per deployment. Each daily check uses credits for page analysis, two captures and AI review. Video and stealth mode stay off. Missed runs, active audits for that page and audits within the last five minutes cause the slot to be skipped. Restarts retain the schedule. Removing the key or switching demo mode clears it.
+
+The public service shares history and allows visitors to run manual audits or delete reports. Use public URLs without credentials or tokens. Restrict access before offering a paid deployment to untrusted users. The operator key protects schedule changes only.
+
+## API
+
+- Create a report with `POST /api/audits`, follow `GET /api/audits/{id}/stream` and export `GET /api/audits/{id}/report.md`.
+- Read `GET /api/monitor`. Send `PUT /api/monitor` with `{"url":"https://example.com/"}` or `DELETE /api/monitor` to stop. In live mode both changes require the `X-QA-Monitor-Key` header over HTTPS.
+- The legacy `POST /api/routines/nightly-audit/run` is a manual capture only. It does not schedule checks or create reports.
+- Run deterministic checks against fixtures with `POST /api/eval`. See [eval cases](./evals/cases.jsonl).
 
 ---
 

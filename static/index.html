@@ -26,12 +26,10 @@
     <aside class="history-rail" id="history-rail" aria-label="Audit history">
       <div class="rail-header">
         <div class="brand-lockup">
-          <span class="b3-brand-mark" aria-hidden="true">
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-              <g transform="translate(14 14) scale(0.076) translate(-160.41 -103.17)">
-                <path d="M231.076 91.958H237.162C243.305 91.958 247.826 91.4364 250.724 90.3931C253.738 89.3499 255.244 86.51 255.244 81.8734C255.244 76.5413 254.201 73.0638 252.115 71.441C250.028 69.7023 245.45 68.8329 238.379 68.8329H236.814L219.246 68.3113L204.287 68.8329C199.187 68.8329 195.303 69.7602 192.637 71.6149C190.087 73.3536 188.812 76.6572 188.812 81.5256V84.6553H156.124C156.124 70.7455 158.326 61.1245 162.731 55.7924C167.252 50.4603 174.265 47.3886 183.77 46.5772C193.391 45.6498 198.671 45.1282 203.076 45.0123C207.597 44.7805 213.393 44.6646 220.463 44.6646H225.158L250.376 45.1862C263.59 45.1862 273.153 47.4465 279.065 51.9672C285.093 56.372 288.106 64.9497 288.106 77.7004C288.106 81.4097 287.875 84.5394 287.411 87.0895C286.947 89.6397 285.904 92.1319 284.281 94.5661C282.774 96.8844 279.876 98.797 275.588 100.304C270.487 101.695 266.894 102.68 264.807 103.26C274.892 104.419 281.789 106.737 285.498 110.215C289.208 113.576 291.062 120.241 291.062 130.21C291.062 140.411 288.164 148.235 282.369 153.683C276.689 159.015 264.46 161.681 245.681 161.681H219.942L199.418 161.507C184.118 161.507 172.932 159.421 165.861 155.248C158.906 150.959 155.428 141.628 155.428 127.254L155.776 120.995H187.595C187.595 127.138 188.638 131.485 190.725 134.035C192.811 136.469 196.868 137.687 202.896 137.687L221.333 137.86H239.074L243.073 138.034C247.594 138.034 251.187 137.281 253.853 135.774C256.635 134.267 258.026 131.311 258.026 126.906C258.026 122.038 256.925 118.734 254.723 116.996C252.52 115.141 248.927 114.214 243.943 114.214L235.423 114.388H209.336V91.958H231.076Z" fill="#ffffff"/>
-                <path d="M29.7458 45.4004H125.369C138.707 45.4004 145.983 46.613 152.046 49.5579C161.4 54.4083 165.211 62.2037 165.211 76.9282C165.211 91.6527 160.014 99.7944 149.101 101.873C160.014 104.731 165.038 113.306 165.038 130.11C165.038 146.913 161.227 152.11 152.046 156.96C146.676 159.732 138.707 160.944 125.369 160.944H29.7458V45.4004ZM114.455 91.4794C121.211 91.4794 123.636 91.133 125.888 90.0936C128.66 88.5345 130.392 85.4164 130.392 81.4321C130.392 77.4478 128.14 73.2903 124.329 71.9045C122.077 71.2116 120.345 71.0384 113.589 71.0384H64.0453V91.4794H114.455ZM114.455 135.133C121.211 135.133 123.636 134.787 125.888 133.747C128.66 132.188 130.392 129.07 130.392 125.086C130.392 121.102 128.14 116.944 124.329 115.558C122.077 114.865 120.345 114.692 113.589 114.692H64.0453V135.133H114.455Z" fill="#ffffff"/>
-              </g>
+          <span class="b3-brand-mark b3-product" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 11V6h6M22 6h6v5M28 21v5h-6M10 26H4v-5 M6 16q10-12 20 0-10 12-20 0z" />
+              <path class="signal" stroke-width="2.45" d="M15 16h2" />
             </svg>
           </span>
           <div class="brand-name">Visual QA</div>
@@ -92,11 +90,11 @@
             <span id="health-text">Ready</span>
           </span>
           <span class="b3-vdiv" aria-hidden="true"></span>
-          <button type="button" class="b3-btn b3-btn-raised" data-size="sm" id="open-routine-btn">
+          <button type="button" class="b3-btn b3-btn-raised" data-size="sm" id="open-monitor-btn" aria-haspopup="dialog">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
             </svg>
-            <span>Nightly</span>
+            <span id="monitor-label">Monitor</span>
           </button>
           <button type="button" class="b3-btn b3-btn-raised" data-size="sm" id="open-trace-btn">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -122,11 +120,12 @@
       </header>
 
       <!-- Collapsible New Audit Launcher Card (shown on empty state or when New audit toggled) -->
+      <div class="audit-setup">
       <section class="b3-card launcher-card" data-kind="box" id="launcher-card" aria-label="Start a new visual QA audit">
         <div class="b3-panel-head">
           <div>
-            <h2 class="b3-heading">New visual audit</h2>
-            <span class="b3-label">Capture desktop and mobile screenshots, DOM checks, and a narrated MP4 walkthrough</span>
+            <h2 id="audit-heading" class="b3-heading">Audit a page</h2>
+            <span id="audit-intro" class="b3-label">Check accessibility, links and mobile overflow. Live runs use credits.</span>
           </div>
           <button type="button" class="b3-btn b3-btn-ghost" data-icon data-size="xs" id="close-launcher-btn" aria-label="Close new audit form" hidden>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -157,7 +156,7 @@
                   id="goal-input"
                   name="goal"
                   type="text"
-                  placeholder="Inspect navigation, primary CTA, controls, and mobile layout"
+                  placeholder="e.g. Compare pricing plans on mobile"
                 >
               </div>
             </div>
@@ -166,14 +165,14 @@
               <div class="control-toggles">
                 <label class="toggle-chip">
                   <input type="checkbox" id="video-toggle" name="include_video" checked>
-                  <span>MP4 repro clip</span>
+                  <span>Record walkthrough</span>
                 </label>
                 <label class="toggle-chip">
                   <input type="checkbox" id="stealth-toggle" name="stealth">
                   <span>Stealth proxy</span>
                 </label>
                 <div class="preset-group" aria-label="Quick example URLs">
-                  <span class="b3-label">Examples:</span>
+                  <span class="b3-label">Try</span>
                   <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://b3iq.org/" data-goal="Inspect primary navigation, hero CTA clarity, and responsive layout">b3iq.org</button>
                   <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://b3iq.org/pricing" data-goal="Inspect pricing tiers, toggle billing cadence, and verify plan cards">b3iq.org/pricing</button>
                   <button type="button" class="b3-btn b3-btn-quiet preset-btn" data-size="xs" data-url="https://example.com" data-goal="Inspect layout hierarchy, contrast, and link semantics">example.com</button>
@@ -192,6 +191,27 @@
           <div class="error-banner" id="form-error" role="alert" hidden></div>
         </div>
       </section>
+
+      <aside class="b3-card capture-plan" data-kind="tile" id="empty-stage">
+        <h2 class="b3-heading">Capture plan</h2>
+        <svg class="devices" aria-hidden="true" viewBox="0 0 260 132" fill="var(--ov-card)" stroke="var(--app-ptext)" stroke-width="1.5" stroke-linejoin="round">
+          <path d="M21 10h173a5 5 0 0 1 5 5v90H16V15a5 5 0 0 1 5-5Z"/>
+          <path d="M7 105h201v2q0 5-7 5H14q-7 0-7-5Z" fill="var(--app-gray-150)"/>
+          <path d="M21 16h173v84H21z" stroke="var(--app-sborder)" fill="var(--ov-panel)"/>
+          <path d="M89 105h37M38 36h70m-70 10h42m-42 9h51" stroke="var(--app-gray-300)" stroke-width="4"/>
+          <rect x="163" y="26" width="49" height="98" rx="8"/>
+          <path d="M178 31h19m-19 88h19" stroke-linecap="round"/>
+          <path d="M171 47h30m-30 9h20" stroke="var(--app-gray-300)" stroke-width="4"/>
+          <path d="M38 65h25v8H38zm133 1h17v6h-17z" fill="var(--hp4-brand-500)" stroke="none"/>
+          <path d="M224 27v96m-4-96h8m-8 96h8" stroke="var(--app-stext)" stroke-width="1"/>
+        </svg>
+        <dl class="capture-list tabular-nums">
+          <div><dt>Desktop</dt><dd>1440 × 900</dd></div>
+          <div><dt>Mobile</dt><dd>390 × 844</dd></div>
+          <div><dt>Walkthrough</dt><dd id="plan-video">MP4</dd></div>
+        </dl>
+      </aside>
+      </div>
 
       <!-- Live SSE Stepper Band (ONLY shown while queued / running / failed) -->
       <section class="b3-card stepper-band" data-kind="box" id="stepper-band" aria-label="Live audit pipeline progress" hidden>
@@ -242,26 +262,6 @@
       </section>
 
       <!-- Empty Welcome State -->
-      <section class="empty-stage" id="empty-stage">
-        <div class="b3-strip capability-strip">
-          <div class="cap-cell">
-            <span class="b3-label">DOM &amp; accessibility</span>
-            <strong class="cap-title">Deterministic static audit</strong>
-            <span class="cap-desc">Checks headings, alt text, unnamed controls, broken anchors, contrast, mobile overflow, and leaked exceptions.</span>
-          </div>
-          <div class="cap-cell">
-            <span class="b3-label">Browser captures</span>
-            <strong class="cap-title">Desktop, mobile &amp; MP4</strong>
-            <span class="cap-desc">Captures network-idle 1440×900 desktop and 390×844 mobile PNGs plus a goal-planned walkthrough clip.</span>
-          </div>
-          <div class="cap-cell">
-            <span class="b3-label">Regression tracking</span>
-            <strong class="cap-title">Score diffs &amp; exports</strong>
-            <span class="cap-desc">Compares every audit against the previous baseline and exports paste-ready GitHub issue Markdown.</span>
-          </div>
-        </div>
-      </section>
-
       <!-- Active Audit Report Workspace -->
       <div class="audit-workspace" id="audit-workspace" hidden>
         <!-- Upstream Error Banner (if audit failed or partial warning) -->
@@ -353,8 +353,15 @@
                 </div>
               </div>
 
+              <div class="issue-context" role="status" id="issue-context" hidden></div>
               <div class="stage-caption">
                 <span class="b3-label tabular-nums" id="stage-meta-footer">—</span>
+                <button type="button" id="locate-issue" class="b3-btn b3-btn-raised" data-size="xs" hidden>
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <circle cx="8" cy="8" r="5"/><path d="M8 0v5M8 11v5M0 8h5M11 8h5"/>
+                  </svg>
+                  Locate issue
+                </button>
               </div>
             </div>
           </section>
@@ -409,6 +416,8 @@
               <!-- Crisp 1-line muted summary -->
               <p class="findings-verdict tabular-nums" id="audit-summary-line">Waiting for synthesis...</p>
 
+              <button class="b3-btn b3-btn-raised" data-size="sm" id="view-changes" hidden></button>
+
               <!-- Clean 32px Filter Tabs -->
               <div class="findings-filter-bar">
                 <div class="b3-tabs" role="tablist" aria-label="Filter findings by severity">
@@ -435,7 +444,7 @@
   <dialog id="notes-dialog" class="modal-shell" aria-labelledby="notes-dialog-title" closedby="any">
     <div class="modal-header">
       <div>
-        <h2 class="b3-heading" id="notes-dialog-title">Review notes &amp; summary</h2>
+        <h2 class="b3-heading" id="notes-dialog-title">Review notes</h2>
         <span class="b3-label" id="notes-dialog-sub">AI triage synthesis and baseline comparison</span>
       </div>
       <form method="dialog">
@@ -447,6 +456,7 @@
       </form>
     </div>
     <div class="modal-body">
+      <div class="diff-columns" id="diff-columns" hidden></div>
       <div class="notes-section">
         <span class="b3-group-label">Summary</span>
         <p class="summary-full-text" id="audit-summary-full"></p>
@@ -455,7 +465,6 @@
         <span class="b3-group-label">Design review notes</span>
         <p class="design-notes-text" id="audit-design-notes"></p>
       </div>
-      <div class="diff-columns" id="diff-columns" hidden></div>
     </div>
   </dialog>
 
@@ -479,15 +488,15 @@
     </div>
   </dialog>
 
-  <!-- Native Dialog: Nightly Routine Inspector & Runner -->
-  <dialog id="routine-dialog" class="modal-shell" aria-labelledby="routine-dialog-title" closedby="any">
+  <!-- Daily page monitor -->
+  <dialog id="monitor-dialog" class="modal-shell" aria-labelledby="monitor-dialog-title" closedby="any">
     <div class="modal-header">
       <div>
-        <h2 class="b3-heading" id="routine-dialog-title">Nightly regression routine</h2>
-        <span class="b3-label">Scheduled daily at 06:00 UTC</span>
+        <h2 class="b3-heading" id="monitor-dialog-title">Daily monitor</h2>
+        <span class="b3-label" id="monitor-status" role="status">Checking schedule…</span>
       </div>
       <form method="dialog">
-        <button type="submit" class="b3-btn b3-btn-raised" data-icon data-size="xs" aria-label="Close routine dialog">
+        <button type="submit" class="b3-btn b3-btn-raised" data-icon data-size="xs" aria-label="Close monitor">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
           </svg>
@@ -495,19 +504,29 @@
       </form>
     </div>
     <div class="modal-body">
-      <p class="modal-desc">
-        Runs <code>vision/scrape@1</code> alongside parallel desktop and mobile <code>render/screenshot@1</code> captures daily at 06:00 UTC, or trigger an on-demand run below.
-      </p>
-      <form class="routine-run-form" id="routine-run-form">
-        <label class="sr-only" for="routine-url-input">URL for routine run</label>
-        <input class="b3-input b3-sunken" id="routine-url-input" type="url" required placeholder="https://b3iq.org/">
-        <button type="submit" class="b3-btn b3-btn-brand" id="routine-run-btn">Run routine</button>
+      <form id="monitor-form" hidden>
+        <div class="field-group" id="monitor-target">
+          <label for="monitor-url">Public page</label>
+          <input id="monitor-url" class="b3-input b3-sunken" type="text" inputmode="url" maxlength="2048"
+                 placeholder="https://example.com/pricing" autocomplete="url" required>
+        </div>
+        <div id="monitor-summary" class="b3-sunken" hidden>
+          <strong id="monitor-page"></strong>
+          <span id="monitor-next"></span>
+          <span id="monitor-skipped" hidden></span>
+          <button type="button" id="monitor-latest" hidden></button>
+        </div>
+        <p id="monitor-info" class="modal-desc"></p>
+        <div id="monitor-auth" class="field-group" hidden>
+          <label for="monitor-key">Operator key</label>
+          <input class="b3-input b3-sunken" id="monitor-key" type="password" autocomplete="off">
+        </div>
+        <div class="monitor-actions">
+          <button type="button" class="b3-btn b3-btn-raised" id="monitor-once">Check once</button>
+          <button type="submit" class="b3-btn b3-btn-brand" id="monitor-submit">Start daily checks</button>
+        </div>
       </form>
-      <div class="routine-result" id="routine-result" hidden></div>
-      <div class="code-panel">
-        <div class="code-panel-header">routines/nightly-audit.yaml</div>
-        <pre id="routine-yaml-pre">Loading routine definition...</pre>
-      </div>
+      <p id="monitor-error" role="alert" hidden></p>
     </div>
   </dialog>
 

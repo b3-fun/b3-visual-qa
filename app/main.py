@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
-import signal
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator
 
@@ -28,8 +29,10 @@ from app.models import (
     DEFAULT_WALKTHROUGH_GOAL,
     CreateAuditRequest,
     EvalRequest,
+    MonitorRequest,
     RoutineRunRequest,
 )
+from app.monitor import DailyMonitor, next_check
 from app.pipeline import AuditPipeline
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -53,6 +56,7 @@ def create_app(
     store = AuditStore(cfg.db_path)
     client = client_override or (DemoB3IQClient(cfg) if cfg.demo_mode else B3IQClient(cfg))
     pipeline = AuditPipeline(cfg, store, client)
+    monitor = DailyMonitor(cfg, store, pipeline)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -61,22 +65,18 @@ def create_app(
         application.state.store = store
         application.state.client = client
         application.state.pipeline = pipeline
-
-        # Ensure clean SIGTERM handling when launched directly outside uvicorn's defaults
-        prev_sigterm = None
-        try:
-            loop = asyncio.get_running_loop()
-            prev_sigterm = signal.getsignal(signal.SIGTERM)
-        except Exception:
-            loop = None
-
+        application.state.monitor = monitor
+        store.finish_interrupted_audits()
+        monitor.start()
+        watcher = asyncio.create_task(monitor.run()) if monitor.available else None
         try:
             yield
         finally:
+            if watcher:
+                watcher.cancel()
+                await asyncio.gather(watcher, return_exceptions=True)
             await pipeline.shutdown()
             store.close()
-            if loop is not None and prev_sigterm is not None:
-                pass
 
     app = FastAPI(
         title="b3-visual-qa",
@@ -274,7 +274,38 @@ def create_app(
         return {"deleted": True, "id": audit_id}
 
     # ------------------------------------------------------------------
-    # Nightly Routine Info & On-Demand Trigger
+    # Daily monitor. The operator key never goes in a URL or the database.
+    # ------------------------------------------------------------------
+
+    def require_operator(request: Request) -> None:
+        if cfg.demo_mode:
+            return
+        supplied = request.headers.get("X-QA-Monitor-Key", "")
+        if not monitor.available or not hmac.compare_digest(supplied.encode(), cfg.monitor_key.encode()):
+            raise HTTPException(status_code=403, detail="A valid operator key is required.")
+
+    @app.get("/api/monitor")
+    async def monitor_status() -> dict[str, Any]:
+        return monitor.status()
+
+    @app.put("/api/monitor")
+    async def enable_monitor(req: MonitorRequest, request: Request) -> dict[str, Any]:
+        require_operator(request)
+        due = next_check(datetime.now(timezone.utc))
+        store.enable_monitor(req.url, cfg.demo_mode, int(due.timestamp()))
+        status = monitor.status()
+        if status["url"] != req.url:
+            raise HTTPException(status_code=409, detail="Stop the existing monitor before changing the URL.")
+        return status
+
+    @app.delete("/api/monitor")
+    async def stop_monitor(request: Request) -> dict[str, Any]:
+        require_operator(request)
+        store.stop_monitor()
+        return monitor.status()
+
+    # ------------------------------------------------------------------
+    # On-demand snapshot routine (legacy API, independent of the monitor)
     # ------------------------------------------------------------------
 
     @app.get("/api/routines/nightly-audit")
@@ -282,7 +313,7 @@ def create_app(
         yaml_text = ROUTINE_PATH.read_text(encoding="utf-8") if ROUTINE_PATH.exists() else ""
         return {
             "name": "nightly-audit",
-            "schedule": "0 0 6 * * * (06:00 UTC daily)",
+            "schedule": "Manual only",
             "file": "routines/nightly-audit.yaml",
             "definition": yaml_text,
         }

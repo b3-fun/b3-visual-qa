@@ -458,19 +458,54 @@ class DemoB3IQClient(B3IQClient):
     async def aclose(self) -> None:
         return None
 
+    @staticmethod
+    def _trial_button(width: int) -> dict[str, int]:
+        # The sample finding compares this exact control on both viewports.
+        if width <= 480:
+            return {"x": 254, "y": 696, "width": 108, "height": 30}
+        return {"x": 860, "y": 693, "width": 176, "height": 62}
+
     def _svg_data_uri(self, label: str, url: str, width: int, height: int) -> str:
-        svg = (
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">'
-            f'<rect width="100%" height="100%" fill="#0b0f1e"/>'
-            f'<rect x="24" y="24" width="{width-48}" height="52" rx="6" fill="#11172f" stroke="#2450ff" stroke-opacity="0.5"/>'
-            f'<text x="44" y="56" fill="#d9d9d9" font-family="monospace" font-size="16">DEMO MODE · {label} ({width}x{height})</text>'
-            f'<rect x="24" y="96" width="{width-48}" height="{height-120}" rx="8" fill="#161d3a" stroke="#535c89" stroke-opacity="0.4"/>'
-            f'<text x="48" y="150" fill="#ffffff" font-family="sans-serif" font-size="24" font-weight="600">{url[:64]}</text>'
-            f'<text x="48" y="186" fill="#9496a8" font-family="sans-serif" font-size="15">Offline preview active (DEMO_MODE=1). Disable DEMO_MODE to capture live B3IQ renders.</text>'
-            f'<rect x="48" y="220" width="168" height="42" rx="6" fill="#2450ff"/>'
-            f'<text x="72" y="246" fill="#ffffff" font-family="sans-serif" font-size="14" font-weight="600">Primary Action CTA</text>'
-            f"</svg>"
-        )
+        mobile = width <= 480
+        w, h = (390, 844) if mobile else (1440, 900)
+        cta = self._trial_button(width)
+        cx = cta["x"] + cta["width"] // 2
+        cy = cta["y"] + cta["height"] // 2
+        plans = []
+        for i, (name, price, detail) in enumerate((
+            ("Starter", "$9", "1 workspace · 3 members"),
+            ("Studio", "$29", "5 workspaces · 15 members"),
+        )):
+            x, y = (28, 202 + i * 202) if mobile else (188 + i * 548, 320)
+            scale = 0.65 if mobile else 1
+            plans.append(f"""
+              <g transform="translate({x} {y}) scale({scale})">
+                <rect width="516" height="280" rx="22" fill="white" stroke="#d4d4d8" stroke-width="2"/>
+                <text x="36" y="63" font-size="32" font-weight="600">{name}</text>
+                <text x="36" y="148" font-size="68" font-weight="700">{price}</text>
+                <text x="178" y="145" font-size="25" fill="#52525b">/ month</text>
+                <path d="M36 182h444" stroke="#e4e4e7" stroke-width="2"/>
+                <path d="m39 228 8 8 14-17" stroke="#0c3eff" fill="none" stroke-width="4"/>
+                <text x="77" y="236" font-size="25" fill="#3f3f46">{detail}</text>
+              </g>""")
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"
+            viewBox="0 0 {w} {h}" font-family="Arial, sans-serif" fill="#27272a">
+          <rect width="{w}" height="{h}" fill="#fafafa"/>
+          <path d="M0 {78 if mobile else 120}h{w}" stroke="#e4e4e7" stroke-width="2"/>
+          <g transform="translate({28 if mobile else 82} {32 if mobile else 42}) scale({0.55 if mobile else 1})">
+            <path d="M0 0h16v38H0zm24 0h16v38H24z" fill="#0c3eff"/>
+            <text x="56" y="31" font-size="34" font-weight="700">Sample site</text>
+            <text x="{466 if mobile else 978}" y="29" font-size="26" font-weight="600">Pricing</text>
+            <text x="1110" y="29" font-size="26" fill="#52525b">Changelog</text>
+          </g>
+          <text x="{w//2}" y="{139 if mobile else 226}" text-anchor="middle" font-size="{32 if mobile else 65}" font-weight="700">Monthly plans</text>
+          <text x="{w//2}" y="{170 if mobile else 276}" text-anchor="middle" fill="#52525b" font-size="{16 if mobile else 28}">Start with a 14-day trial.</text>
+          {''.join(plans)}
+          <rect x="{28 if mobile else 404}" y="{686 if mobile else 693}" width="{216 if mobile else 440}" height="{50 if mobile else 62}" rx="9" fill="white" stroke="#d4d4d8" stroke-width="2"/>
+          <text x="{42 if mobile else 424}" y="{cy+5 if mobile else cy+8}" font-size="{16 if mobile else 24}" fill="#71717a">Work email</text>
+          <rect x="{cta['x']}" y="{cta['y']}" width="{cta['width']}" height="{cta['height']}" rx="8" fill="#27272a"/>
+          <text x="{cx}" y="{cy+5 if mobile else cy+8}" text-anchor="middle" fill="white" font-size="{15 if mobile else 24}" font-weight="600">Start trial</text>
+        </svg>"""
         encoded = base64.b64encode(svg.encode("utf-8")).decode("ascii")
         return f"data:image/svg+xml;base64,{encoded}"
 
@@ -525,6 +560,7 @@ class DemoB3IQClient(B3IQClient):
         style: dict[str, str] | None = None,
     ) -> tuple[dict[str, Any], float]:
         label = "Mobile Capture" if width <= 480 else "Desktop Capture"
+        image = self._svg_data_uri(label, url, width, height)
         return (
             {
                 "id": f"shot_demo_{width}x{height}",
@@ -532,7 +568,10 @@ class DemoB3IQClient(B3IQClient):
                 "status_code": 200,
                 "final_url": url,
                 "format": "svg",
-                "page_state": {"state": "ok"},
+                "page_state": {
+                    "state": "ok",
+                    "capture_bounds": {"ai-design-1": self._trial_button(width)},
+                },
                 "warnings": [],
                 "artifacts": [
                     {
@@ -541,8 +580,8 @@ class DemoB3IQClient(B3IQClient):
                         "content_type": "image/svg+xml",
                         "width": width,
                         "height": height,
-                        "bytes": 1024,
-                        "url": self._svg_data_uri(label, url, width, height),
+                        "bytes": len(base64.b64decode(image.partition(",")[2])),
+                        "url": image,
                     }
                 ],
             },
@@ -636,21 +675,19 @@ class DemoB3IQClient(B3IQClient):
         return (
             {
                 "summary": (
-                    f"[DEMO MODE] Audited {url} against goal '{goal}'. "
-                    f"Baseline static analysis scored {static_result['score']}/100 ({static_result['grade']}) "
-                    f"with {static_result['counts']['Blocker']} blocker(s) and {static_result['counts']['Major']} major defect(s)."
+                    f"Sample pricing page · {static_result['score']}/100. "
+                    "The comparison strip overflows on mobile and the icon button needs a name."
                 ),
                 "design_notes": (
-                    "Primary call to action reads clearly on desktop, but fixed-width container geometry and unlabeled form "
-                    "inputs degrade mobile ergonomics. Fix empty icon buttons and heading rank skips before release."
+                    "Let the comparison strip wrap on small screens. Label the email field and use a larger tap target for Start trial."
                 ),
                 "score_adjustment": 0,
                 "ai_findings": [
                     {
                         "severity": "Minor",
                         "category": "Visual Hierarchy",
-                        "title": "Demo preview: verify CTA spacing on 390px viewport",
-                        "detail": "Confirm the primary CTA maintains at least 44px tap height and clear margin below the headline on narrow mobile screens.",
+                        "title": "Start trial is only 30 px tall on mobile",
+                        "detail": "The button shrinks from 62 px on desktop to 30 px on mobile, below the adjacent 50 px email field.",
                         "fix": "Set min-height: 44px on primary buttons and use responsive clamp() spacing.",
                     }
                 ],

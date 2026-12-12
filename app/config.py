@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -36,6 +36,7 @@ class Settings:
     video_poll_timeout_s: float
     drain_s: float
     retry_delays: tuple[float, ...] = (1.5, 3.0, 5.0)
+    monitor_key: str = field(default="", repr=False)
 
     @property
     def db_path(self) -> Path:
@@ -77,6 +78,7 @@ def load_settings() -> Settings:
         b3iq_model=model,
         data_dir=data_dir,
         demo_mode=demo_mode,
+        monitor_key=os.getenv("QA_MONITOR_KEY", "").strip(),
         http_timeout_s=_env_float("HTTP_TIMEOUT_S", 60.0),
         video_poll_interval_s=_env_float("VIDEO_POLL_INTERVAL_S", 2.0),
         video_poll_timeout_s=_env_float("VIDEO_POLL_TIMEOUT_S", 120.0),

@@ -98,6 +98,25 @@ class RoutineRunRequest(BaseModel):
         return validate_http_url(value)
 
 
+class MonitorRequest(RoutineRunRequest):
+    @field_validator("url")
+    @classmethod
+    def _check_public_site(cls, value: str) -> str:
+        # The managed browser handles DNS and redirects. Restrict recurring
+        # requests to conventional public domain names on standard web ports.
+        parsed = urlparse(value)
+        host = (parsed.hostname or "").encode("idna").decode().lower()
+        if (
+            parsed.username is not None
+            or parsed.port not in (None, 443 if parsed.scheme == "https" else 80)
+            or "\\" in value
+            or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host)
+            or host.endswith((".local", ".internal", ".localhost", ".home", ".lan", ".invalid", ".test", ".arpa"))
+        ):
+            raise ValueError("Enter a public web domain without credentials or custom ports.")
+        return value
+
+
 class EvalRequest(BaseModel):
     url: str = Field(..., max_length=2048)
     html: str | None = Field(default=None)

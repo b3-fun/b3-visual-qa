@@ -1,22 +1,12 @@
 name: nightly-audit
-description: Scheduled visual QA capture that scrapes page DOM and links while rendering desktop and mobile PNG screenshots in parallel.
+description: On-demand visual QA capture that scrapes page DOM and links while rendering desktop and mobile PNG screenshots in parallel.
 inputs:
   type: object
   required: [url]
   properties:
     url:
       type: string
-      default: "https://b3iq.org/"
       description: Target web application URL to audit
-triggers:
-  - type: cron
-    id: nightly_0600_utc
-    cron: "0 0 6 * * *"
-    tz: UTC
-    catch_up: skip
-    overlap: skip
-    with:
-      url: "https://b3iq.org/"
 steps:
   - id: scrape_dom
     name: Scrape page DOM, Markdown, and links

@@ -21,6 +21,7 @@
   const state = {
     audits: [],
     activeAudit: null,
+    selectedIssue: null,
     activeMediaTab: "desktop",
     sevFilter: "All",
     launcherOpen: false,
@@ -29,7 +30,7 @@
     eventSource: null,
     pollTimer: null,
     toastTimer: null,
-    routineLoaded: false,
+    monitor: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -45,7 +46,7 @@
     historyCount: $("history-count"),
     historyList: $("history-list"),
     themeToggleBtn: $("theme-toggle-btn"),
-    openRoutineBtn: $("open-routine-btn"),
+    openMonitorBtn: $("open-monitor-btn"),
     openTraceBtn: $("open-trace-btn"),
 
     auditDomainTitle: $("audit-domain-title"),
@@ -126,12 +127,12 @@
     traceDialog: $("trace-dialog"),
     traceDialogSub: $("trace-dialog-sub"),
     traceDialogBody: $("trace-dialog-body"),
-    routineDialog: $("routine-dialog"),
-    routineRunForm: $("routine-run-form"),
-    routineUrlInput: $("routine-url-input"),
-    routineRunBtn: $("routine-run-btn"),
-    routineResult: $("routine-result"),
-    routineYamlPre: $("routine-yaml-pre"),
+    monitorDialog: $("monitor-dialog"),
+    monitorForm: $("monitor-form"),
+    monitorUrl: $("monitor-url"),
+    monitorKey: $("monitor-key"),
+    monitorSubmit: $("monitor-submit"),
+    monitorError: $("monitor-error"),
     lightboxDialog: $("lightbox-dialog"),
     lightboxTitle: $("lightbox-title"),
     lightboxImg: $("lightbox-img"),
@@ -315,6 +316,19 @@
       state.health = { ok: false, demoMode: false, offline: true };
     }
     syncHealthStatusPill();
+    $("open-trace-btn").hidden = !state.activeAudit;
+    if (state.health.demoMode) {
+      $("audit-heading").textContent = "Find the mobile layout issue";
+      $("audit-intro").textContent = "Sample pricing page. Changing the URL only changes its label.";
+      if (!el.urlInput.value) el.urlInput.value = "https://example.com/pricing";
+      document.querySelector("label[for=url-input]").textContent = "Sample URL";
+      el.videoToggle.nextElementSibling.textContent = "Sample poster";
+      el.launchBtnText.textContent = "Run sample audit";
+      el.stealthToggle.closest("label").hidden = true;
+      el.goalInput.closest(".field-group").hidden = true;
+      document.querySelector(".preset-group").hidden = true;
+      $("plan-video").textContent = el.videoToggle.checked ? "Sample poster" : "Off";
+    }
   }
 
   async function refreshHistory(selectFirstIfEmpty = false) {
@@ -349,22 +363,27 @@
             ? String(item.score)
             : "…";
         let deltaHtml = "";
-        if (item.regression_trend === "improved") {
+        if (item.score_delta > 0) {
           deltaHtml = `<span class="history-delta up">+${item.score_delta}</span>`;
-        } else if (item.regression_trend === "regressed") {
+        } else if (item.score_delta < 0) {
           deltaHtml = `<span class="history-delta down">${item.score_delta}</span>`;
         }
+        const changes = [
+          item.new_count ? `<span class="history-delta down">${item.new_count} new</span>` : "",
+          item.resolved_count ? `<span class="history-delta up">${item.resolved_count} resolved</span>` : "",
+        ].join("");
         const liveDot = isLive ? `<span class="b3-live-dot" aria-hidden="true"></span>` : "";
-        const videoTag = item.has_video ? " · MP4" : "";
+        const videoTag = item.scheduled ? " · Daily" : item.has_video ? " · MP4" : "";
         return `
           <div class="history-item${selected}" role="button" tabindex="0" data-audit-id="${escapeHtml(item.id)}">
             <div class="history-item-main">
-              <span class="history-host" title="${escapeHtml(item.url)}">${escapeHtml(formatHost(item.final_url || item.url))}</span>
+              <span class="history-host" title="${escapeHtml(item.url)}">${item.demo_mode ? "Sample · " : ""}${escapeHtml(formatHost(item.final_url || item.url))}</span>
               <span class="history-meta tabular-nums">
                 ${liveDot}
                 <span>${escapeHtml(formatRelTime(item.created_at))}${videoTag}</span>
                 ${deltaHtml}
               </span>
+              ${changes ? `<span class="history-changes">${changes}</span>` : ""}
             </div>
             <div class="history-right">
               <span class="b3-pill tabular-nums" data-tone="quiet">${escapeHtml(scoreLabel)}</span>
@@ -397,6 +416,8 @@
     const hasAudit = Boolean(state.activeAudit);
     const showLauncher = !hasAudit || state.launcherOpen;
     el.launcherCard.hidden = !showLauncher;
+    el.launcherCard.parentElement.hidden = !showLauncher;
+    el.emptyStage.hidden = !showLauncher;
     el.closeLauncherBtn.hidden = !hasAudit;
     el.rerunBtn.hidden = !hasAudit;
 
@@ -428,6 +449,7 @@
           stealth,
         }),
       });
+      state.selectedIssue = null;
       state.activeAudit = created;
       state.activeMediaTab = "desktop";
       state.launcherOpen = false;
@@ -448,7 +470,7 @@
       el.rerunBtn.disabled = false;
       el.launchSpinner.hidden = true;
       el.launchPlayIcon.hidden = false;
-      el.launchBtnText.textContent = "Run visual QA";
+      el.launchBtnText.textContent = state.health.demoMode ? "Run sample audit" : "Run visual QA";
     }
   }
 
@@ -456,6 +478,7 @@
     closeStream();
     try {
       const data = await apiJson(`./api/audits/${encodeURIComponent(auditId)}`);
+      if (state.activeAudit?.id !== data.id) state.selectedIssue = null;
       state.activeAudit = data;
       state.launcherOpen = false;
       renderActiveAudit();
@@ -558,6 +581,7 @@
     const a = state.activeAudit;
     syncLauncherVisibility();
     syncHealthStatusPill();
+    $("open-trace-btn").hidden = !a;
 
     if (!a) {
       el.auditDomainTitle.textContent = "New audit";
@@ -571,9 +595,18 @@
 
     el.auditTargetLink.hidden = false;
     el.auditMetaInline.hidden = false;
-    el.emptyStage.hidden = true;
+
     el.auditWorkspace.hidden = false;
 
+    if (a.status === "completed" && a.telemetry?.demo_mode && state.sampleViewed !== a.id) {
+      state.sampleViewed = a.id;
+      const mapped = a.findings?.find(f => f.source !== "static" &&
+        a.media?.mobile_screenshot?.page_state?.capture_bounds?.[f.rule_id]);
+      if (mapped) {
+        state.selectedIssue = mapped.rule_id;
+        state.activeMediaTab = "mobile";
+      }
+    }
     renderPageHeader();
     renderStepper();
     renderAlert();
@@ -593,7 +626,8 @@
     const httpPart = a.http_status ? `HTTP ${a.http_status}` : "HTTP —";
     const totalMs = a.telemetry?.stages?.total_ms;
     const durPart = totalMs != null ? formatCompactDuration(totalMs) : "";
-    el.auditMetaInline.textContent = durPart ? `${httpPart} · ${durPart}` : httpPart;
+    el.auditMetaInline.textContent = a.telemetry?.demo_mode ? "Sample · Simulated findings"
+      : a.telemetry?.demo_mode == null ? "Unverified history" : durPart ? `${httpPart} · ${durPart}` : httpPart;
 
     el.downloadMdLink.href = `./api/audits/${encodeURIComponent(a.id)}/report.md`;
     el.downloadMdLink.download = `visual-qa-${a.id}.md`;
@@ -702,6 +736,11 @@
     const counts = a.counts || { Blocker: 0, Major: 0, Minor: 0, Pass: 0 };
     const diff = a.regression_diff;
 
+    $("view-changes").hidden = !diff?.has_previous;
+    if (diff?.has_previous) {
+      $("view-changes").textContent = changesText(diff.new_findings.length, diff.resolved_findings.length) + "  →";
+    }
+
     const isFailedNoScore = score === null && a.status === "failed";
     const isPendingScore = score === null && a.status !== "failed";
 
@@ -776,9 +815,12 @@
     const summaryText =
       a.summary || (a.status === "failed" ? "Audit stopped before scoring." : "Analyzing page DOM and visual captures...");
     el.auditSummaryFull.textContent = summaryText;
-    el.notesDialogSub.textContent = a.page_title
-      ? `${formatHost(a.final_url || a.url)} · ${a.page_title}`
-      : formatHost(a.final_url || a.url);
+    const host = formatHost(a.final_url || a.url);
+    const previous = diff?.previous_completed_at;
+    $("notes-dialog-title").textContent = previous ? "Changes since last audit" : "Review notes";
+    el.notesDialogSub.textContent = previous
+      ? `${host} · Compared with ${new Date(previous).toLocaleString()}`
+      : host;
 
     if (a.design_notes) {
       el.designNotesWrap.hidden = false;
@@ -787,7 +829,7 @@
       el.designNotesWrap.hidden = true;
     }
 
-    if (diff?.has_previous && (diff.new_findings.length || diff.resolved_findings.length)) {
+    if (diff?.has_previous) {
       el.diffColumns.hidden = false;
       const newList = diff.new_findings.length
         ? diff.new_findings.map((f) => `<li><strong>${escapeHtml(f.severity)}:</strong> ${escapeHtml(f.title)}</li>`).join("")
@@ -831,6 +873,10 @@
     el.openArtifactLink.hidden = true;
     el.expandMediaBtn.hidden = true;
 
+    const sample = Boolean(a.telemetry?.demo_mode);
+    $("media-stage").classList.toggle("sample-media", sample);
+    $("tab-video").textContent = sample ? "Poster" : "Video";
+    $("tab-video").title = sample ? "Sample walkthrough poster" : "Walkthrough video";
     const showPlaceholder = (title, message) => {
       if (el.mediaPlaceholderTitle) el.mediaPlaceholderTitle.textContent = title;
       if (el.mediaPlaceholderText) el.mediaPlaceholderText.textContent = message;
@@ -955,6 +1001,50 @@
     }
   }
 
+  function issueBounds(issue) {
+    // Geometry must come from this exact screenshot and size. Source-only
+    // findings never get a position, even when a label looks similar.
+    if (!issue || issue.source === "static") return null;
+    const view = state.activeMediaTab;
+    const shot = state.activeAudit?.media?.[view + "_screenshot"];
+    const bounds = shot?.page_state?.capture_bounds?.[issue.rule_id];
+    const image = view === "mobile" ? el.mobileImg : el.desktopImg;
+    if (view === "video" || !bounds || !shot?.url ||
+        !image.complete || !image.naturalWidth || image.getAttribute("src") !== shot.url ||
+        image.naturalWidth !== shot.width || image.naturalHeight !== shot.height) return null;
+    const { x, y, width, height } = bounds;
+    if (![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0 ||
+        x + width > shot.width || y + height > shot.height) return null;
+    return { x, y, width, height, image, shot, view };
+  }
+
+  function syncIssueSelection() {
+    const context = $("issue-context");
+    const selected = state.selectedIssue;
+    const issue = state.activeAudit?.findings?.find(f => f.rule_id === selected);
+    for (const row of el.findingsList.querySelectorAll("details")) {
+      row.open = row.dataset.rule === selected;
+    }
+    for (const pin of document.querySelectorAll(".issue-outline")) pin.remove();
+    $("locate-issue").hidden = !state.activeAudit?.findings?.some(issueBounds);
+    context.hidden = !issue || issue.source === "static";
+    if (context.hidden) return;
+
+    const bounds = issueBounds(issue);
+    context.textContent = issue.title + " · No location provided";
+    if (!bounds) return;
+    const { x, y, width, height, image, shot, view } = bounds;
+    const pin = document.createElement("span");
+    pin.className = "issue-outline";
+    pin.setAttribute("aria-hidden", "true");
+    Object.assign(pin.style, {
+      left: x * 100 / shot.width + "%", top: y * 100 / shot.height + "%",
+      width: width * 100 / shot.width + "%", height: height * 100 / shot.height + "%",
+    });
+    image.parentElement.appendChild(pin);
+    context.textContent = issue.title;
+  }
+
   function severityPillHtml(severity) {
     if (severity === "Blocker") {
       return `<span class="b3-pill" data-tone="error">${ICONS.octagonAlert(12)}<span>Blocker</span></span>`;
@@ -981,10 +1071,20 @@
       return true;
     });
 
+    // Keep the sample's annotated control and its explanation visible together.
+    // Live findings retain their severity order.
+    if (a?.telemetry?.demo_mode) {
+      const onCapture = f => f.source !== "static" &&
+        Boolean(a.media?.mobile_screenshot?.page_state?.capture_bounds?.[f.rule_id]);
+      filtered.sort((left, right) => Number(onCapture(right)) - Number(onCapture(left)));
+    }
+
     el.findingsVisibleCount.textContent =
       filtered.length === all.length ? String(all.length) : `${filtered.length}/${all.length}`;
 
+    if (!filtered.some(f => f.rule_id === state.selectedIssue)) state.selectedIssue = null;
     if (!filtered.length) {
+      syncIssueSelection();
       el.findingsList.innerHTML = `<li class="finding-empty">No findings match the current filter.</li>`;
       return;
     }
@@ -992,6 +1092,8 @@
     el.findingsList.innerHTML = filtered
       .map((f) => {
         const recText = f.severity === "Pass" ? (f.detail || "Check passed.") : (f.fix || f.detail || "");
+        const hasLocation = ["desktop", "mobile"].some(view =>
+          state.activeAudit?.media?.[view + "_screenshot"]?.page_state?.capture_bounds?.[f.rule_id]);
         const evidenceHtml = f.evidence
           ? `<div class="finding-evidence">${escapeHtml(f.evidence)}</div>`
           : "";
@@ -1005,13 +1107,13 @@
 
         return `
           <li class="finding-row-item">
-            <details class="finding-disclosure">
+            <details class="finding-disclosure" data-rule="${escapeHtml(f.rule_id)}">
               <summary class="finding-row-summary">
                 <div class="finding-row-top">
                   ${severityPillHtml(f.severity)}
                   <span class="finding-title">${escapeHtml(f.title)}</span>
                   ${regPill}
-                  <span class="finding-cat">${escapeHtml(f.category)}</span>
+                  <span class="finding-cat">${hasLocation ? "On capture" : escapeHtml(f.category)}</span>
                 </div>
                 <div class="finding-rec">${escapeHtml(recText)}</div>
               </summary>
@@ -1020,6 +1122,7 @@
                 ${evidenceHtml}
                 <div class="finding-tags">
                   <span class="b3-pill mono" data-tone="quiet">${escapeHtml(f.rule_id || f.source || "check")}</span>
+                  ${f.source === "static" ? '<span class="b3-label">Source check</span>' : ""}
                   ${wcagPill}
                 </div>
               </div>
@@ -1028,6 +1131,7 @@
         `;
       })
       .join("");
+    syncIssueSelection();
   }
 
   // --------------------------------------------------------------------------
@@ -1091,17 +1195,94 @@
     el.traceDialog.showModal();
   }
 
-  async function openRoutineModal() {
-    el.routineUrlInput.value = el.urlInput.value.trim() || state.activeAudit?.url || "https://b3iq.org/";
-    el.routineDialog.showModal();
-    if (!state.routineLoaded) {
-      try {
-        const data = await apiJson("./api/routines/nightly-audit");
-        el.routineYamlPre.textContent = data.definition || "# routines/nightly-audit.yaml";
-        state.routineLoaded = true;
-      } catch (err) {
-        el.routineYamlPre.textContent = `# Error loading routine: ${err.message}`;
+  function changesText(added, resolved) {
+    return added || resolved ? `${added} new · ${resolved} resolved` : "No changes in findings";
+  }
+
+  function renderMonitor(data) {
+    state.monitor = data;
+    const { enabled, available, demo, latest } = data;
+    el.openMonitorBtn.classList.toggle("active", enabled);
+    $("monitor-label").textContent = enabled ? "Daily on" : "Monitor";
+    $("monitor-status").textContent = enabled ? "On · Every day at 06:00 UTC" : "Off · No checks scheduled";
+    el.monitorForm.hidden = false;
+    $("monitor-target").hidden = enabled;
+    el.monitorUrl.disabled = enabled;
+    $("monitor-summary").hidden = !enabled;
+    $("monitor-auth").hidden = demo || !available;
+    el.monitorKey.required = !demo && available;
+    el.monitorKey.value = "";
+    el.monitorSubmit.hidden = !available;
+    el.monitorSubmit.textContent = enabled ? "Stop daily checks" : "Start daily checks";
+    el.monitorSubmit.className = enabled ? "b3-btn b3-btn-raised stop" : "b3-btn b3-btn-brand";
+    $("monitor-once").disabled = ["queued", "running"].includes(latest?.status);
+    $("monitor-once").textContent = enabled ? "Check now" : "Check once";
+    $("monitor-once").className = available ? "b3-btn b3-btn-raised" : "b3-btn b3-btn-brand";
+    if (enabled) {
+      $("monitor-page").textContent = data.url;
+      const due = new Date(data.next_run_at);
+      $("monitor-next").textContent = "Next check " + due.toLocaleString(undefined, {
+        month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+      });
+      $("monitor-skipped").hidden = !data.last_skip;
+      $("monitor-skipped").textContent = data.last_skip || "";
+      $("monitor-latest").hidden = !latest;
+      if (latest) {
+        const result = latest.status !== "completed" ? latest.status
+          : latest.regression_trend === "baseline" ? "Baseline"
+          : changesText(latest.new_count, latest.resolved_count);
+        $("monitor-latest").textContent = `${result} · ${formatRelTime(latest.created_at)} →`;
       }
+    }
+    $("monitor-info").textContent = !available
+      ? "Daily checks are off for this deployment. The operator can enable scheduling by setting QA_MONITOR_KEY. A single check uses credits."
+      : (demo ? "Demo uses sample pages. " : "Each check uses credits for screenshots, page analysis and AI review. ")
+        + (enabled ? "Stopping keeps reports and lets active checks finish."
+          : "Compare findings daily starting at the next 06:00 UTC. No video.");
+  }
+
+  async function refreshMonitor() {
+    try {
+      renderMonitor(await apiJson("./api/monitor"));
+    } catch {
+      $("monitor-status").textContent = "Schedule unavailable. Reopen to try again.";
+    }
+  }
+
+  async function openMonitor() {
+    el.monitorForm.hidden = true;
+    el.monitorError.hidden = true;
+    $("monitor-status").textContent = "Checking schedule…";
+    el.monitorUrl.value = (state.launcherOpen && el.urlInput.value.trim()) || state.activeAudit?.url || el.urlInput.value.trim();
+    el.monitorDialog.showModal();
+    await refreshMonitor();
+  }
+
+  async function saveMonitor(event) {
+    event.preventDefault();
+    if (el.monitorSubmit.disabled || !state.monitor?.available) return;
+    const stopping = state.monitor.enabled;
+    el.monitorSubmit.disabled = true;
+    el.monitorError.hidden = true;
+    try {
+      const data = await apiJson("./api/monitor", {
+        method: stopping ? "DELETE" : "PUT",
+        headers: el.monitorKey.value ? { "X-QA-Monitor-Key": el.monitorKey.value.trim() } : {},
+        body: stopping ? undefined : JSON.stringify({ url: el.monitorUrl.value.trim() }),
+      });
+      if (stopping) el.monitorUrl.value = state.monitor.url;
+      renderMonitor(data);
+      if (stopping) {
+        el.monitorDialog.close();
+        showToast("Daily checks stopped");
+      }
+    } catch (err) {
+      el.monitorError.textContent = err.status === 422
+        ? "Enter a public web domain without credentials or custom ports." : err.message;
+      el.monitorError.hidden = false;
+    } finally {
+      el.monitorKey.value = "";
+      el.monitorSubmit.disabled = false;
     }
   }
 
@@ -1265,7 +1446,38 @@
       btn.addEventListener("click", () => {
         state.activeMediaTab = btn.dataset.mediaTab;
         renderMediaStage();
+        syncIssueSelection();
       });
+    });
+
+    $("locate-issue").addEventListener("click", () => {
+      const mapped = state.activeAudit?.findings?.filter(issueBounds) || [];
+      if (!mapped.length) return;
+      const current = mapped.findIndex(issue => issue.rule_id === state.selectedIssue);
+      state.selectedIssue = mapped[(current + 1) % mapped.length].rule_id;
+      setSeverityFilter("All");
+      const selected = el.findingsList.querySelector("details[open]");
+      if (selected && matchMedia("(min-width:1121px)").matches) {
+        selected.scrollIntoView({ block: "nearest" });
+      }
+    });
+    el.findingsList.addEventListener("click", event => {
+      const summary = event.target.closest("summary");
+      if (!summary) return;
+      event.preventDefault();
+      const row = summary.parentElement;
+      state.selectedIssue = row.open ? null : row.dataset.rule;
+      syncIssueSelection();
+      if (document.querySelector(".issue-outline") && matchMedia("(max-width:1120px)").matches) {
+        $("media-stage").scrollIntoView({ block: "start" });
+      } else {
+        summary.scrollIntoView({ block: "nearest" });
+      }
+    });
+    el.desktopImg.addEventListener("load", syncIssueSelection);
+    el.mobileImg.addEventListener("load", syncIssueSelection);
+    el.videoToggle.addEventListener("change", () => {
+      $("plan-video").textContent = el.videoToggle.checked ? (state.health.demoMode ? "Sample poster" : "MP4") : "Off";
     });
 
     const openLightbox = () => {
@@ -1353,37 +1565,33 @@
       el.goalInput.value = a.goal || "";
       el.videoToggle.checked = Boolean(a.include_video);
       el.stealthToggle.checked = Boolean(a.stealth);
+      if (!state.health.demoMode && a.telemetry?.demo_mode !== false) {
+        openNewAuditForm();
+        return;
+      }
       launchAudit(a.url, a.goal || "", Boolean(a.include_video), Boolean(a.stealth));
     });
 
     el.openTraceBtn.addEventListener("click", openTraceModal);
     el.stepperTraceBtn.addEventListener("click", openTraceModal);
-    el.openRoutineBtn.addEventListener("click", openRoutineModal);
-
-    el.routineRunForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const url = el.routineUrlInput.value.trim();
-      if (!url) return;
-      el.routineRunBtn.disabled = true;
-      el.routineRunBtn.textContent = "Running...";
-      el.routineResult.hidden = false;
-      el.routineResult.textContent = "Invoking nightly-audit routine...";
-      try {
-        const res = await apiJson("./api/routines/nightly-audit/run", {
-          method: "POST",
-          body: JSON.stringify({ url }),
-        });
-        el.routineResult.textContent = JSON.stringify(res.run, null, 2);
-        showToast("Nightly routine completed");
-      } catch (err) {
-        el.routineResult.textContent = `Routine run failed: ${err.message}`;
-      } finally {
-        el.routineRunBtn.disabled = false;
-        el.routineRunBtn.textContent = "Run routine";
-      }
+    $("view-changes").addEventListener("click", () => el.notesDialog.showModal());
+    el.openMonitorBtn.addEventListener("click", openMonitor);
+    el.monitorDialog.addEventListener("close", () => { el.monitorKey.value = ""; });
+    el.monitorForm.addEventListener("submit", saveMonitor);
+    $("monitor-latest").addEventListener("click", () => {
+      el.monitorDialog.close();
+      loadAudit(state.monitor.latest.id);
+    });
+    $("monitor-once").addEventListener("click", () => {
+      if (!el.monitorUrl.reportValidity()) return;
+      const url = state.monitor.url || el.monitorUrl.value.trim();
+      el.monitorDialog.close();
+      el.urlInput.value = url;
+      launchAudit(url, "", false, false);
     });
 
     document.addEventListener("keydown", (e) => {
+      if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape" && el.exportMenu?.open) {
         closeExportMenu(true);
         return;
@@ -1411,5 +1619,6 @@
   initDialogLightDismissFallback();
   bindEvents();
   refreshHealth();
+  refreshMonitor();
   refreshHistory(true);
 })();

@@ -118,6 +118,7 @@ class AuditPipeline:
         goal: str | None = None,
         include_video: bool = True,
         stealth: bool = False,
+        scheduled: bool = False,
     ) -> dict[str, Any]:
         resolved_goal = (goal or "").strip() or DEFAULT_WALKTHROUGH_GOAL
         record = self.store.create_audit(
@@ -126,6 +127,8 @@ class AuditPipeline:
             goal=resolved_goal,
             include_video=include_video,
             stealth=stealth,
+            scheduled=scheduled,
+            demo_mode=self.settings.demo_mode,
         )
         audit_id = record["id"]
         task = asyncio.create_task(self._run_audit(audit_id), name=f"visual-qa-{audit_id}")
@@ -554,6 +557,7 @@ class AuditPipeline:
             previous_audit = self.store.get_previous_completed_audit(
                 record["normalized_url"],
                 exclude_audit_id=audit_id,
+                demo_mode=self.settings.demo_mode,
             )
 
             findings = list(static_result["findings"])

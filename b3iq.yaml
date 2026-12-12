@@ -1,6 +1,6 @@
 version: 1
 name: visual-qa
-description: Autonomous browser QA, accessibility/DOM auditing, desktop and mobile screenshots, playable MP4 bug repro clips, and nightly regression tracking on B3IQ with zero external API keys.
+description: Audit a public page on desktop and mobile. Compare findings after each release or opt into one daily check.
 
 infer:
   models:
