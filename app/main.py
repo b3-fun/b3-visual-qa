@@ -153,6 +153,14 @@ def create_app(
     async def serve_favicon() -> Response:
         return Response(status_code=204)
 
+    @app.get("/b3iq-activity.js")
+    async def b3iq_activity_js() -> FileResponse:
+        return FileResponse(
+            STATIC_DIR / "b3iq-activity.js",
+            media_type="application/javascript; charset=utf-8",
+            headers={"Cache-Control": "private, no-cache"},
+        )
+
     @app.get("/app.js")
     async def serve_script() -> FileResponse:
         return FileResponse(

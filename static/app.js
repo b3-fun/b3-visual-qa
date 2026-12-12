@@ -398,7 +398,68 @@
   // Audit Execution & SSE Streaming
   // --------------------------------------------------------------------------
 
+  // Only pass fixed tool labels and aggregate counts to the activity dock.
+  // Replayed SSE events and polling snapshots can contain the same stage.
+  function startActivity(title, mode) {
+    const run = window.B3Activity?.start({ title, mode });
+    const seen = new Set();
+    let ended = false;
+    let partial = false;
+    return {
+      mode,
+      log(tool, label, tone = "info", detail = "") {
+        const key = tool + "/" + label;
+        if (ended || seen.has(key)) return;
+        seen.add(key);
+        if (tone === "warning") partial = true;
+        run?.log(tool, label, { tone, detail });
+      },
+      end(label, tone) {
+        if (ended) return;
+        ended = true;
+        run?.end(label, { tone: tone || (partial ? "warning" : "success") });
+      },
+    };
+  }
+
+  const auditStages = new Map([
+    ["scrape", ["Browsers", "Reading the page", "Loading the sample page"]],
+    ["static_checks", ["Checks", "Checking accessibility and layout"]],
+    ["render", ["Render", "Capturing desktop and mobile", "Loading sample screenshots"]],
+    ["triage", ["Inference", "Prioritizing findings", "Loading sample review"]],
+  ]);
+
+  function auditProgress(activity, event) {
+    const { event_type: type, stage, payload = {} } = event;
+    const demo = activity.mode === "demo";
+    if (type === "stage_started" && auditStages.has(stage)) {
+      const [tool, label, sample] = auditStages.get(stage);
+      if (demo && sample) activity.log("Sample", sample);
+      else activity.log(tool, label);
+    } else if (type === "stage_completed" && stage === "static_checks") {
+      const score = payload?.score;
+      const detail = Number.isFinite(score) && score >= 0 && score <= 100 ? `Score ${score}/100` : "";
+      activity.log("Checks", "Page checks complete", "success", detail);
+    } else if (type === "media_ready") {
+      const desktop = payload?.desktop_screenshot?.url;
+      const mobile = payload?.mobile_screenshot?.url;
+      if (desktop || mobile) activity.log(demo ? "Sample" : "Render",
+        desktop && mobile ? "Both screenshots ready" : desktop ? "Desktop screenshot ready" : "Mobile screenshot ready",
+        desktop && mobile ? "success" : "warning");
+    } else if (type === "video_progress") {
+      if (demo) activity.log("Sample", "Loading walkthrough preview");
+      else if (payload?.status === "queueing") activity.log("Render", "Requesting walkthrough video");
+      else if (payload?.status === "succeeded") activity.log("Render", "Walkthrough ready", "success");
+    } else if (type === "stage_warning") {
+      if (stage === "triage") activity.log("Checks", "Using static findings only", "warning");
+      else if (stage === "render") activity.log(demo ? "Sample" : "Render", "Some media unavailable", "warning");
+    }
+  }
+
   function closeStream() {
+    state.auditActivity?.end("Tracking paused", "warning");
+    state.auditActivity = null;
+    state.auditRequest = null;
     if (state.eventSource) {
       state.eventSource.close();
       state.eventSource = null;
@@ -429,6 +490,10 @@
   async function launchAudit(url, goal, includeVideo, stealth) {
     if (state.launching) return;
     state.launching = true;
+    closeStream();
+    const activity = startActivity("Visual audit", state.health.demoMode ? "demo" : "live");
+    state.auditActivity = activity;
+    activity.log("Audit", "Submitting page check");
     el.formError.hidden = true;
     el.launchBtn.disabled = true;
     el.rerunBtn.disabled = true;
@@ -446,15 +511,19 @@
           stealth,
         }),
       });
+      if (state.auditActivity !== activity) return;
       state.selectedIssue = null;
       state.activeAudit = created;
       state.activeMediaTab = "desktop";
       state.launcherOpen = false;
       renderActiveAudit();
-      await refreshHistory();
-      connectStream(created.id);
+      connectStream(created.id, activity);
+      void refreshHistory();
       el.rail.classList.remove("is-open");
     } catch (err) {
+      if (state.auditActivity !== activity) return;
+      activity.end("Could not start audit", "error");
+      closeStream();
       const msg = err.message || "Failed to start Visual QA audit.";
       el.formError.textContent = msg;
       el.formError.hidden = false;
@@ -473,34 +542,79 @@
 
   async function loadAudit(auditId) {
     closeStream();
+    const request = state.auditRequest = {};
     try {
       const data = await apiJson(`./api/audits/${encodeURIComponent(auditId)}`);
+      if (state.auditRequest !== request) return;
       if (state.activeAudit?.id !== data.id) state.selectedIssue = null;
       state.activeAudit = data;
       state.launcherOpen = false;
       renderActiveAudit();
       renderHistoryList();
       if (data.status === "queued" || data.status === "running") {
-        connectStream(auditId);
+        const demo = data.telemetry?.demo_mode ?? state.health.demoMode;
+        state.auditActivity = startActivity("Visual audit", demo ? "demo" : "live");
+        connectStream(auditId, state.auditActivity);
       }
     } catch (err) {
+      if (state.auditRequest !== request) return;
       showToast(`Could not load audit: ${err.message}`);
     }
   }
 
-  function connectStream(auditId) {
-    closeStream();
+  function connectStream(auditId, activity) {
     const es = new EventSource(`./api/audits/${encodeURIComponent(auditId)}/stream`);
     state.eventSource = es;
 
-    const handleEvent = async (ev) => {
+    let fetching = false;
+    let pending = false;
+    let failures = 0;
+    const current = () => state.eventSource === es && state.activeAudit?.id === auditId;
+    // Collapse bursts of stage updates into one in-flight read and one trailing read.
+    const syncAuditSnapshot = async () => {
+      if (!current()) return;
+      if (fetching) {
+        pending = true;
+        return;
+      }
+      fetching = true;
+      try {
+        const fresh = await apiJson(`./api/audits/${encodeURIComponent(auditId)}`);
+        if (!current()) return;
+        failures = 0;
+        for (const event of fresh.events || []) auditProgress(activity, event);
+        state.activeAudit = fresh;
+        renderActiveAudit();
+        if (fresh.status === "completed" || fresh.status === "failed") {
+          if (fresh.status === "failed") activity.end("Audit failed", "error");
+          else activity.end("Audit ready");
+          closeStream();
+          void refreshHistory();
+        }
+      } catch {
+        if (current() && ++failures >= 4) {
+          activity.end("Updates unavailable", "warning");
+          closeStream();
+          showToast("Reopen the audit to check its status.");
+        }
+      } finally {
+        fetching = false;
+        if (pending && current()) {
+          pending = false;
+          void syncAuditSnapshot();
+        }
+      }
+    };
+
+    const handleEvent = (ev) => {
       let data;
       try {
         data = JSON.parse(ev.data);
       } catch {
         return;
       }
-      if (!state.activeAudit || state.activeAudit.id !== auditId) return;
+      if (!current()) return;
+      auditProgress(activity, data);
 
       el.liveMessage.textContent = data.message || "";
       if (data.event_type === "stage_started") {
@@ -514,13 +628,10 @@
           state.activeAudit.telemetry.stages = state.activeAudit.telemetry.stages || {};
           state.activeAudit.telemetry.stages[`${data.stage}_ms`] = data.payload.duration_ms;
         }
-        await syncAuditSnapshot(auditId);
-      } else if (data.event_type === "media_ready" || data.event_type === "video_progress" || data.event_type === "stage_warning") {
-        await syncAuditSnapshot(auditId);
-      } else if (data.event_type === "audit_completed" || data.event_type === "audit_failed") {
-        closeStream();
-        await syncAuditSnapshot(auditId);
-        await refreshHistory();
+        void syncAuditSnapshot();
+      } else {
+        if (data.event_type === "audit_completed" || data.event_type === "audit_failed") es.close();
+        void syncAuditSnapshot();
       }
     };
 
@@ -535,39 +646,13 @@
     ].forEach((type) => es.addEventListener(type, handleEvent));
 
     es.onerror = () => {
-      if (state.activeAudit && (state.activeAudit.status === "completed" || state.activeAudit.status === "failed")) {
-        closeStream();
-      }
+      if (!current()) return;
+      es.close();
+      activity.log("Updates", "Checking progress by polling");
+      void syncAuditSnapshot();
     };
 
-    state.pollTimer = setInterval(() => {
-      if (!state.activeAudit || state.activeAudit.id !== auditId) {
-        closeStream();
-        return;
-      }
-      if (state.activeAudit.status === "completed" || state.activeAudit.status === "failed") {
-        closeStream();
-        return;
-      }
-      syncAuditSnapshot(auditId);
-    }, 2500);
-  }
-
-  async function syncAuditSnapshot(auditId) {
-    try {
-      const fresh = await apiJson(`./api/audits/${encodeURIComponent(auditId)}`);
-      if (state.activeAudit && state.activeAudit.id === auditId) {
-        const wasActive = state.activeAudit.status === "queued" || state.activeAudit.status === "running";
-        state.activeAudit = fresh;
-        renderActiveAudit();
-        if (fresh.status === "completed" || fresh.status === "failed") {
-          closeStream();
-          if (wasActive) {
-            await refreshHistory();
-          }
-        }
-      }
-    } catch {}
+    state.pollTimer = setInterval(syncAuditSnapshot, 2500);
   }
 
   // --------------------------------------------------------------------------
