@@ -306,6 +306,15 @@
     el.healthText.textContent = "Ready";
   }
 
+  function syncRecordingPlan() {
+    $("plan-video").textContent = el.videoToggle.checked ? (state.health.demoMode ? "Sample poster" : "MP4") : "Off";
+  }
+
+  function setRecording(enabled) {
+    el.videoToggle.checked = enabled;
+    syncRecordingPlan();
+  }
+
   async function refreshHealth() {
     try {
       const data = await apiJson("./healthz");
@@ -329,7 +338,7 @@
       el.stealthToggle.closest("label").hidden = true;
       el.goalInput.closest(".field-group").hidden = true;
       document.querySelector(".preset-group").hidden = true;
-      $("plan-video").textContent = el.videoToggle.checked ? "Sample poster" : "Off";
+      setRecording(true);
     }
   }
 
@@ -519,6 +528,8 @@
       state.activeAudit = created;
       state.activeMediaTab = "desktop";
       state.launcherOpen = false;
+      // Live recording is opt-in per new audit. Re-runs use the saved request.
+      if (!state.health.demoMode) setRecording(false);
       renderActiveAudit();
       connectStream(created.id, activity);
       void refreshHistory();
@@ -1605,9 +1616,7 @@
     });
     el.desktopImg.addEventListener("load", syncIssueSelection);
     el.mobileImg.addEventListener("load", syncIssueSelection);
-    el.videoToggle.addEventListener("change", () => {
-      $("plan-video").textContent = el.videoToggle.checked ? (state.health.demoMode ? "Sample poster" : "MP4") : "Off";
-    });
+    el.videoToggle.addEventListener("change", syncRecordingPlan);
 
     const openLightbox = () => {
       const a = state.activeAudit;
@@ -1688,7 +1697,7 @@
       const a = state.activeAudit;
       el.urlInput.value = a.url;
       el.goalInput.value = a.goal || "";
-      el.videoToggle.checked = Boolean(a.include_video);
+      setRecording(Boolean(a.include_video));
       el.stealthToggle.checked = Boolean(a.stealth);
       if (!state.health.demoMode && a.telemetry?.demo_mode !== false) {
         openNewAuditForm();

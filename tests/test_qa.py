@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from dataclasses import replace
@@ -506,6 +507,23 @@ def test_healthz_and_static_assets_hygiene(test_client: TestClient) -> None:
         assert len(fr.content) > 1000
 
     assert test_client.get("/favicon.ico").status_code == 204
+
+
+def test_interactive_default_skips_video_but_keeps_both_screenshots(
+    test_client: TestClient, mock_b3iq: _MockB3IQServer
+) -> None:
+    page = test_client.get("/").text
+    control = re.search(r'<b3-checkbox\b[^>]*\bid="video-toggle"[^>]*>', page)
+    assert control and "checked" not in control.group()
+    assert 'id="plan-video">Off</dd>' in page
+
+    # The launcher sends an explicit false. Omitting the field still requests video for API users.
+    created = test_client.post("/api/audits", json={"url": "https://example.test/", "include_video": False})
+    audit = _wait_for_audit(test_client, created.json()["id"])
+    assert audit["status"] == "completed"
+    assert audit["media"]["video"]["status"] == "skipped"
+    assert all(audit["media"][f"{view}_screenshot"]["url"] for view in ("desktop", "mobile"))
+    assert not any(req["path"].startswith("/v1/render/videos") for req in mock_b3iq.state.requests)
 
 
 def test_full_pipeline_sse_video_and_markdown_export(
