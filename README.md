@@ -1,15 +1,15 @@
-# Visual QA Cinematographer
+<p align="center">
+  <img src="./assets/hero-banner.png" alt="Visual QA Studio on B3IQ" width="880" />
+</p>
 
-**Autonomous Browser QA, accessibility auditor, and video repro recorder on B3IQ.** Scrapes any URL with B3IQ Browsers, runs 20 deterministic DOM/a11y/contrast checks, captures desktop + mobile screenshots and a goal-directed MP4/GIF walkthrough via B3IQ Render, and diffs regressions across SQLite history.
-
-<p>
+<p align="center">
   <a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-visual-qa">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="./assets/deploy-on-b3iq-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset="./assets/deploy-on-b3iq-light.svg">
       <img alt="Deploy on B3IQ" src="./assets/deploy-on-b3iq-dark.svg" height="38">
     </picture>
-  </a>&nbsp;
+  </a>&nbsp;&nbsp;
   <a href="https://visual-qa.b3iq.app">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="./assets/try-live-demo-dark.svg">
@@ -19,65 +19,82 @@
   </a>
 </p>
 
-> **Try it live:** [visual-qa.b3iq.app](https://visual-qa.b3iq.app) · **Browse all templates:** [b3iq.org/platform/templates](https://b3iq.org/platform/templates)
+<p align="center">
+  <a href="https://visual-qa.b3iq.app"><b>Live App</b></a> &middot;
+  <a href="#live-walkthrough">Demo</a> &middot;
+  <a href="#architecture">Architecture</a> &middot;
+  <a href="#b3iq-vs-diy-stack">B3IQ vs. DIY</a> &middot;
+  <a href="#quickstart">Quickstart</a> &middot;
+  <a href="https://b3iq.org/platform/templates">All Templates</a>
+</p>
 
-<br/>
+Scrapes any live URL with Managed Browsers, runs 20 deterministic DOM, accessibility, and contrast checks, and records desktop/mobile captures plus an autonomous MP4/GIF repro video via B3IQ Render. Regressions and scores persist across runs in SQLite.
 
-![Visual QA Cinematographer live on B3IQ](./assets/preview.png)
+<p align="center">
+  <img src="./assets/preview.png" alt="Visual QA Studio live on B3IQ" width="880" />
+</p>
 
-### Live Walkthrough (Captured with B3IQ Render)
+## Live Walkthrough
 
-![Visual QA animated demo on visual-qa.b3iq.app](./assets/demo.gif)
+<p align="center">
+  <img src="./assets/demo.gif" alt="Visual QA Studio animated walkthrough on visual-qa.b3iq.app" width="880" />
+</p>
 
----
+<p align="center"><em>Running 20 accessibility checks and capturing a goal-driven walkthrough on visual-qa.b3iq.app.</em></p>
 
-### Architecture
+## Architecture
 
-![Visual QA B3IQ Architecture](./assets/architecture.svg)
+<p align="center">
+  <img src="./assets/architecture.png" alt="Visual QA Studio B3IQ architecture" width="880" />
+</p>
 
-| B3IQ Primitive | Role in Visual QA | Keys Needed |
-| :--- | :--- | :--- |
-| **Browsers (`vision`)** | Scrapes rendered HTML, metadata, headings, forms, and links in ~60 ms | None |
-| **Render Screenshots** | Captures Retina desktop (`1440×900`) and mobile (`390×844`) PNGs | None |
-| **Render Video** | Goal-directed autonomous walkthrough producing MP4 + GIF + WebVTT captions | None |
-| **Platform Inference** | `b3os/default` synthesizes prioritized findings, design notes, and GitHub Issue Markdown | None |
-| **Routines + Volume** | `nightly-audit` routine + `2 GiB` SQLite volume track scores and regression diffs | None |
-
----
+<p align="center"><em>Combines Managed Browsers, Retina screenshots, goal-driven Render video, and nightly regression tracking in one manifest.</em></p>
 
 ## B3IQ vs. DIY Stack
 
-![B3IQ vs. DIY Stack — Visual QA Cinematographer](./assets/stack-comparison.svg)
+<p align="center">
+  <img src="./assets/stack-comparison.png" alt="B3IQ vs. DIY Stack — Visual QA Studio" width="880" />
+</p>
+
+<p align="center"><em>Right-sized 512 MiB B3IQ service with Qwen 3.5 9B FP8 token parity (Dec 2026 list prices; solo hobby free tiers differ). Methodology and raw JSON in [b3-fun/b3-platform-benchmarks](https://github.com/b3-fun/b3-platform-benchmarks).</em></p>
+
+<details>
+<summary><strong>View full 3-tier cost breakdown (Solo / Team / Scale)</strong></summary>
+
+<br/>
 
 | Stack | Vendors | External Keys | Solo (100/mo) | Team (1,000/mo · 4 devs) | Scale (10,000/mo · 5 devs) |
 | :--- | :---: | :---: | ---: | ---: | ---: |
-| **B3IQ Platform** (`512 MiB` service · `b3iq.yaml`) | **1** | **0** | `$16.06` | **`$109.72`** | `$488.02` |
-| **Vercel** + Turso + Browserless + Remotion + AWS Lambda/S3 + OpenRouter | 6 | 5 | `$0.79` | `$241.88` | `$447.83` |
-| **Railway** + Browserless + Remotion + AWS Lambda/S3 + OpenRouter | 5 | 4 | `$5.79` | `$152.88` | **`$338.83`** |
+| **B3IQ Platform** (`512 MiB` · `b3iq.yaml`) | **1** | **0** | `$16.06` | **`$109.72`** | `$488.02` |
+| **Vercel + Turso + Browserless + Remotion + AWS Lambda/S3 + OpenRouter** | 6 | 5 | `$0.79` | `$241.88` | `$447.83` |
+| **Railway + Browserless + Remotion + AWS Lambda/S3 + OpenRouter** | 5 | 4 | `$5.79` | `$152.88` | `$338.83` |
 
-<sub>Right-sized 512 MiB B3IQ service; Qwen 3.5 9B FP8 token parity across stacks; Dec 2026 list prices. Solo reflects hobby free tiers. Full methodology, raw latency JSON, and reproducible harnesses in [b3-fun/b3-platform-benchmarks](https://github.com/b3-fun/b3-platform-benchmarks).</sub>
+</details>
 
----
-
-### Quickstart
+## Quickstart
 
 ```bash
 # Deploy directly from GitHub on B3IQ (zero secrets required)
 npx b3iq deploy https://github.com/b3-fun/b3-visual-qa
 
-# Or run locally with tests
+# Local tests & offline demo
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
 .venv/bin/pytest -q
 DEMO_MODE=1 .venv/bin/uvicorn app.main:app --port 8000
 ```
 
 <details>
-<summary><strong>API, 20 Checks & Evals</strong></summary>
+<summary><strong>20 checks, API & CI evals</strong></summary>
 
-- **Checks:** Viewport meta, `<html lang>`, `<title>`, heading order, `<main>` landmark, image `alt`, empty buttons, unlabeled form inputs, broken anchors, contrast & layout signals.
+<br/>
+
+- **20 deterministic checks:** Viewport meta, `<html lang>`, `<title>`, heading hierarchy, `<main>` landmark, image `alt`, empty buttons, unlabeled inputs, broken anchors, contrast, and layout signals.
 - **Endpoints:** `GET /healthz`, `POST /api/audits`, `GET /api/audits/:id/stream` (SSE), `POST /api/eval`.
-- **CI Evals:** `b3iq.yaml` runs `evals/cases.jsonl` against `POST /api/eval` on PRs.
+- **Honest cost note:** At 10,000+ MP4 walkthroughs/month, DIY Remotion on AWS Lambda can cost less than managed Render; B3IQ eliminates 5–6 vendors and 4–5 API keys.
+- **CI evals:** `b3iq.yaml` runs `evals/cases.jsonl` against `POST /api/eval` on PRs.
 
 </details>
 
-Apache-2.0 · Built with [B3IQ](https://b3iq.org)
+---
+
+Apache-2.0 · Built on [B3IQ](https://b3iq.org) · [Browse all templates](https://b3iq.org/platform/templates)
