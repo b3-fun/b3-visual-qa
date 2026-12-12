@@ -3,6 +3,8 @@
 (() => {
   "use strict";
 
+  B3UI.mount();
+
   const STAGE_ORDER = ["scrape", "static_checks", "render", "triage"];
 
   const ICONS = {
@@ -322,7 +324,7 @@
       $("audit-intro").textContent = "Sample pricing page. Changing the URL only changes its label.";
       if (!el.urlInput.value) el.urlInput.value = "https://example.com/pricing";
       document.querySelector("label[for=url-input]").textContent = "Sample URL";
-      el.videoToggle.nextElementSibling.textContent = "Sample poster";
+      $("video-toggle-label").textContent = "Sample poster";
       el.launchBtnText.textContent = "Run sample audit";
       el.stealthToggle.closest("label").hidden = true;
       el.goalInput.closest(".field-group").hidden = true;
@@ -877,7 +879,7 @@
       const blockers = counts.Blocker || 0;
       el.kpiBlockersLabel.textContent = blockers === 1 ? "Blocker" : "Blockers";
       el.kpiBlockers.textContent = String(blockers);
-      el.kpiBlockers.className = `b3-kpi ${blockers > 0 ? "tone-danger" : "tone-live"}`;
+      el.kpiBlockers.className = B3UI.cn("b3-kpi", blockers > 0 ? "tone-danger" : "tone-live");
       el.kpiBlockersSub.textContent = blockers > 0 ? "Release blocking" : "None detected";
 
       const majors = counts.Major || 0;
@@ -885,7 +887,7 @@
       const warnings = majors + minors;
       el.kpiWarnings.textContent = String(warnings);
       // Warm amber if majors exist, neutral muted ink otherwise — NEVER brand blue
-      el.kpiWarnings.className = `b3-kpi ${majors > 0 ? "tone-warn" : warnings > 0 ? "tone-muted" : ""}`.trim();
+      el.kpiWarnings.className = B3UI.cn("b3-kpi", majors > 0 ? "tone-warn" : warnings > 0 && "tone-muted");
       el.kpiWarningsSub.textContent = `${majors} major · ${minors} minor`;
 
       const passed = counts.Pass || 0;
@@ -1530,6 +1532,13 @@
       if (delBtn) {
         e.stopPropagation();
         const id = delBtn.dataset.deleteId;
+        if (!await B3UI.confirm({
+          title: "Delete this audit?",
+          description: "The findings and saved captures will be removed from this workspace.",
+          confirmLabel: "Delete audit",
+          cancelLabel: "Cancel",
+          destructive: true,
+        })) return;
         try {
           await apiJson(`./api/audits/${encodeURIComponent(id)}`, { method: "DELETE" });
           if (state.activeAudit?.id === id) {
@@ -1707,6 +1716,7 @@
     });
 
     document.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || e.target.closest?.('[role="alertdialog"], [role="listbox"], [role="combobox"]')) return;
       if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape" && el.exportMenu?.open) {
         closeExportMenu(true);

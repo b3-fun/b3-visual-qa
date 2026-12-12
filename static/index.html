@@ -17,6 +17,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='7' fill='%230c3eff'/%3E%3Crect x='5.5' y='7' width='17' height='14' rx='2.5' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Ccircle cx='14' cy='14' r='3' fill='%23ffffff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./b3iq-ui.css">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="/b3iq-controls.css">
 </head>
 <body>
   <a class="skip-link" href="#main-workspace">Skip to main workspace</a>
@@ -52,7 +53,7 @@
 
       <div class="rail-search">
         <label class="sr-only" for="history-filter">Filter audits</label>
-        <input class="b3-input b3-sunken" data-size="sm" id="history-filter" type="search" placeholder="Filter audits..." autocomplete="off">
+        <b3-input class="b3-input b3-sunken" data-size="sm" id="history-filter" type="search" placeholder="Filter audits..." autocomplete="off"></b3-input>
       </div>
 
       <div class="rail-section-label">
@@ -138,7 +139,7 @@
             <div class="launcher-inputs">
               <div class="field-group">
                 <label for="url-input">Target URL</label>
-                <input
+                <b3-input
                   class="b3-input b3-sunken"
                   id="url-input"
                   name="url"
@@ -147,28 +148,28 @@
                   placeholder="https://staging.your-app.com"
                   autocomplete="url"
                   spellcheck="false"
-                >
+                ></b3-input>
               </div>
               <div class="field-group">
                 <label for="goal-input">Review focus <span class="label-opt">(optional)</span></label>
-                <input
+                <b3-input
                   class="b3-input b3-sunken"
                   id="goal-input"
                   name="goal"
                   type="text"
                   placeholder="Is the first step clear to a new visitor?"
-                >
+                ></b3-input>
               </div>
             </div>
 
             <div class="launcher-controls">
               <div class="control-toggles">
                 <label class="toggle-chip">
-                  <input type="checkbox" id="video-toggle" name="include_video" checked>
-                  <span>Record page scroll</span>
+                  <b3-checkbox id="video-toggle" name="include_video" checked></b3-checkbox>
+                  <span id="video-toggle-label">Record page scroll</span>
                 </label>
                 <label class="toggle-chip">
-                  <input type="checkbox" id="stealth-toggle" name="stealth">
+                  <b3-checkbox id="stealth-toggle" name="stealth"></b3-checkbox>
                   <span>Stealth proxy</span>
                 </label>
                 <div class="preset-group" aria-label="Quick example URLs">
@@ -509,8 +510,8 @@
       <form id="monitor-form" hidden>
         <div class="field-group" id="monitor-target">
           <label for="monitor-url">Public page</label>
-          <input id="monitor-url" class="b3-input b3-sunken" type="text" inputmode="url" maxlength="2048"
-                 placeholder="https://example.com/pricing" autocomplete="url" required>
+          <b3-input id="monitor-url" class="b3-input b3-sunken" type="text" inputmode="url" maxlength="2048"
+                 placeholder="https://example.com/pricing" autocomplete="url" required></b3-input>
         </div>
         <div id="monitor-summary" class="b3-sunken" hidden>
           <strong id="monitor-page"></strong>
@@ -521,7 +522,7 @@
         <p id="monitor-info" class="modal-desc"></p>
         <div id="monitor-auth" class="field-group" hidden>
           <label for="monitor-key">Operator key</label>
-          <input class="b3-input b3-sunken" id="monitor-key" type="password" autocomplete="off">
+          <b3-input class="b3-input b3-sunken" id="monitor-key" type="password" autocomplete="off"></b3-input>
         </div>
         <div class="monitor-actions">
           <button type="button" class="b3-btn b3-btn-raised" id="monitor-once">Check once</button>
@@ -551,6 +552,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
+  <script src="/b3iq-controls.js"></script>
   <script src="/b3iq-activity.js"></script>
   <script src="./app.js" defer></script>
 </body>

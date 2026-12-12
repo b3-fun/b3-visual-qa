@@ -125,6 +125,14 @@ def create_app(
             headers={"Cache-Control": "private, no-cache"},
         )
 
+    @app.get("/b3iq-controls.css")
+    async def b3iq_controls_css() -> FileResponse:
+        return FileResponse(
+            STATIC_DIR / "b3iq-controls.css",
+            media_type="text/css; charset=utf-8",
+            headers={"Cache-Control": "private, no-cache"},
+        )
+
     @app.get("/manrope.woff2")
     async def serve_manrope_font() -> FileResponse:
         return FileResponse(
@@ -157,6 +165,14 @@ def create_app(
     async def b3iq_activity_js() -> FileResponse:
         return FileResponse(
             STATIC_DIR / "b3iq-activity.js",
+            media_type="application/javascript; charset=utf-8",
+            headers={"Cache-Control": "private, no-cache"},
+        )
+
+    @app.get("/b3iq-controls.js")
+    async def b3iq_controls_js() -> FileResponse:
+        return FileResponse(
+            STATIC_DIR / "b3iq-controls.js",
             media_type="application/javascript; charset=utf-8",
             headers={"Cache-Control": "private, no-cache"},
         )

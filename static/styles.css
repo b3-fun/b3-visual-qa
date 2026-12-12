@@ -409,12 +409,10 @@ body {
   user-select: none;
 }
 
-.toggle-chip input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: var(--hp4-accent);
+@media (hover: hover) and (pointer: fine) {
+  .toggle-chip:hover { background: var(--app-hover); }
 }
+.toggle-chip:active { background: var(--app-selected); }
 
 .preset-group {
   display: flex;
