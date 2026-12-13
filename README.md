@@ -1,6 +1,6 @@
 # Visual QA
 
-**Can a mobile visitor tap Start trial?** Choose **Run sample audit** in demo mode, open the mobile finding and select **Locate issue**. The sample highlights a button that shrinks to 30 pixels tall. Export the finding as Markdown for a release ticket.
+Audit a page on desktop and mobile. Locate a finding in the screenshot, export a release ticket, then check what changed after the fix.
 
 <p align="center">
   <a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-visual-qa">
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="./assets/preview.png" alt="Sample pricing page with the mobile Start trial button highlighted beside the finding" width="1040" />
+  <a href="https://visual-qa.b3iq.app"><img src="./assets/preview.png" alt="A mobile pricing page with its 30 px Start trial button located beside the audit finding" width="1040" /></a>
 </p>
 
 Run a second audit of the same URL after a release to see new, persistent and resolved findings. The comparison matches rule IDs or AI review titles. Findings can change even if the pixels stay the same.

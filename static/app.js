@@ -343,11 +343,17 @@
   }
 
   // The list is shared. Only an explicit selection may open a saved audit.
+  let historyTimer;
+  let historyRead;
   async function refreshHistory() {
+    clearTimeout(historyTimer);
+    historyRead?.abort();
+    const request = historyRead = new AbortController();
     try {
       const q = el.historyFilter.value.trim();
       const qs = q ? `?q=${encodeURIComponent(q)}&limit=60` : "?limit=60";
-      const data = await apiJson(`./api/audits${qs}`);
+      const data = await apiJson(`./api/audits${qs}`, { signal: request.signal });
+      if (request.signal.aborted) return;
       state.audits = data.items || [];
       renderHistoryList();
     } catch {}
@@ -1536,7 +1542,12 @@
       });
     });
 
-    el.historyFilter.addEventListener("input", () => refreshHistory());
+    el.historyFilter.addEventListener("input", () => {
+      clearTimeout(historyTimer);
+      historyRead?.abort();
+      if (!el.historyFilter.value.trim()) return void refreshHistory();
+      historyTimer = setTimeout(refreshHistory, 180);
+    });
 
     el.historyList.addEventListener("click", async (e) => {
       const delBtn = e.target.closest("[data-delete-id]");
