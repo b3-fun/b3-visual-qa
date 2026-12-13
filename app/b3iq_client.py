@@ -477,10 +477,17 @@ class DemoB3IQClient(B3IQClient):
             return {"x": 254, "y": 696, "width": 108, "height": 30}
         return {"x": 860, "y": 693, "width": 176, "height": 62}
 
+    @staticmethod
+    def _menu_button(width: int) -> dict[str, int]:
+        # The icon-only control in both the sample markup and screenshot.
+        return {"x": 322 if width <= 480 else 1314, "y": 17 if width <= 480 else 38,
+                "width": 44, "height": 44}
+
     def _svg_data_uri(self, label: str, url: str, width: int, height: int) -> str:
         mobile = width <= 480
         w, h = (390, 844) if mobile else (1440, 900)
         cta = self._trial_button(width)
+        menu = self._menu_button(width)
         cx = cta["x"] + cta["width"] // 2
         cy = cta["y"] + cta["height"] // 2
         plans = []
@@ -507,8 +514,12 @@ class DemoB3IQClient(B3IQClient):
           <g transform="translate({28 if mobile else 82} {32 if mobile else 42}) scale({0.55 if mobile else 1})">
             <path d="M0 0h16v38H0zm24 0h16v38H24z" fill="#0c3eff"/>
             <text x="56" y="31" font-size="34" font-weight="700">Sample site</text>
-            <text x="{466 if mobile else 978}" y="29" font-size="26" font-weight="600">Pricing</text>
-            <text x="1110" y="29" font-size="26" fill="#52525b">Changelog</text>
+            <text x="{390 if mobile else 938}" y="29" font-size="26" font-weight="600">Pricing</text>
+            <text x="1056" y="29" font-size="26" fill="#52525b">Changelog</text>
+          </g>
+          <g transform="translate({menu['x']} {menu['y']})">
+            <rect id="menu-toggle" width="44" height="44" rx="9" fill="#eeeef0"/>
+            <path d="M11 15h22m-22 7h22m-22 7h22" stroke="#27272a" stroke-linecap="round" stroke-width="2.6"/>
           </g>
           <text x="{w//2}" y="{139 if mobile else 226}" text-anchor="middle" font-size="{32 if mobile else 65}" font-weight="700">Monthly plans</text>
           <text x="{w//2}" y="{170 if mobile else 276}" text-anchor="middle" fill="#52525b" font-size="{16 if mobile else 28}">Start with a 14-day trial.</text>
@@ -536,7 +547,7 @@ class DemoB3IQClient(B3IQClient):
     <h3>Monthly Plans</h3>
     <div style="width: 960px; color: #b8bcc8; background-color: #ffffff;">Fixed width comparison strip</div>
     <img src="/assets/hero-dashboard.png">
-    <button></button>
+    <button id="menu-toggle"><svg aria-hidden="true"></svg></button>
     <form><input type="email" placeholder="Work email"><button type="submit">Start trial</button></form>
   </main>
 </body>
@@ -582,7 +593,10 @@ class DemoB3IQClient(B3IQClient):
                 "format": "svg",
                 "page_state": {
                     "state": "ok",
-                    "capture_bounds": {"ai-design-1": self._trial_button(width)},
+                    "capture_bounds": {
+                        "ai-design-1": self._trial_button(width),
+                        "empty-button": self._menu_button(width),
+                    },
                 },
                 "warnings": [],
                 "artifacts": [

@@ -1146,3 +1146,26 @@ def test_audit_baselines_isolate_samples_and_retain_legacy_history(tmp_path: Pat
         assert "simulated" not in render_issue_markdown(store.get_audit(live))
     finally:
         store.close()
+
+
+def test_simulated_blocker_and_model_observation_have_distinct_capture_evidence(tmp_path: Path) -> None:
+    import base64
+
+    settings = replace(load_settings(), data_dir=tmp_path, demo_mode=True)
+    with TestClient(create_app(settings=settings)) as client:
+        run = client.post("/api/audits", json={"url": "https://example.com/pricing", "include_video": False})
+        audit = _wait_for_audit(client, run.json()["id"])
+        findings = {f["rule_id"]: f for f in audit["findings"]}
+        blocker = findings["empty-button"]
+        assert blocker["severity"] == "Blocker" and blocker["source"] == "static"
+        assert "menu-toggle" in blocker["evidence"]
+        assert findings["ai-design-1"]["severity"] == "Minor"
+        for key, h in [("desktop_screenshot", 62), ("mobile_screenshot", 30)]:
+            shot = audit["media"][key]
+            bounds = shot["page_state"]["capture_bounds"]
+            assert bounds["ai-design-1"]["height"] == h
+            menu = bounds["empty-button"]
+            assert menu["width"] == menu["height"] == 44
+            svg = base64.b64decode(shot["url"].split(",")[1]).decode()
+            assert f"""translate({menu['x']} {menu['y']})""" in svg
+            assert 'id="menu-toggle"' in svg

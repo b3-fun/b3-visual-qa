@@ -1194,7 +1194,7 @@ body {
 .inspector-grid { gap:16px; grid-template-columns:minmax(0,1.16fr) minmax(0,1fr) }
 .stage-head,.findings-head,.findings-head-actions,.stage-caption { flex-wrap:wrap }
 .findings-verdict { white-space:normal; font-size:14px }
-.finding-disclosure[open] { background:var(--ov-panel); border-radius:8px; box-shadow:inset 3px 0 var(--hp4-accent) }
+.finding-disclosure[open] { background:var(--ov-panel); border-radius:8px; box-shadow:var(--ov-panel-ring) }
 .finding-row-summary { padding:14px 10px }
 .finding-title { font-size:14px }
 .finding-cat { color:var(--app-stext) }
@@ -1224,4 +1224,54 @@ body {
   .findings-filter-bar .b3-tabs { max-width:100%; overflow:auto; }
   .findings-list { max-height:none; }
   .field-group input { min-height:44px; }
+}
+
+/* Keep the selected issue and its crop together before the aggregate score. */
+.summary-kpi-strip { order:2 }
+.findings-list { max-height:clamp(450px, 100dvh - 305px, 620px) }
+.finding-disclosure[open] .finding-title { font-size:18px; line-height:1.25; letter-spacing:-.025em }
+.finding-disclosure[open] .finding-row-top { align-items:baseline }
+.finding-disclosure[open] .finding-rec { color:var(--app-ptext); margin-top:8px; line-height:1.5; font-size:14px }
+.finding-expanded-body { gap:12px }
+.finding-tags,.ticket-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.finding-evidence { background:var(--app-raised-bg); padding:10px }
+.finding-row-summary:active { background:var(--app-selected) }
+#detail-crop { display:grid; justify-items:center; gap:7px; margin:0; padding:12px; background:var(--ov-panel); border-radius:8px; box-shadow:var(--ov-panel-ring) }
+#issue-zoom { max-width:100%; max-height:108px; border-radius:6px; width:auto; height:auto }
+#crop-label { font-size:13px; color:var(--app-stext); font-variant-numeric:tabular-nums }
+.stage-viewport { background-image:radial-gradient(var(--app-pborder) .8px, transparent .8px); background-size:14px 14px }
+.shot-frame-mobile img { max-height:435px }
+.issue-context { font-size:13px; color:var(--app-stext) }
+@media(max-width:1120px) {
+  .findings-list { max-height:none }
+  #media-stage:has(#detail-crop:not([hidden])) .stage-viewport { display:none }
+  #media-stage:has(#detail-crop:not([hidden])) .issue-context { display:none }
+  .shot-frame-mobile img { max-height:330px }
+  .stage-viewport { min-height:120px }
+  .stage-head { padding:6px }
+  .ticket-actions button { min-height:42px }
+}
+
+.finding-disclosure[open] .finding-row-top { flex-wrap:wrap }
+.finding-disclosure[open] .finding-title { min-width:min(100%, 220px) }
+.finding-tags { order:3 }
+.ticket-actions { order:2 }
+@media(max-width:640px) {
+  .stage-toolbar-right :is(.b3-btn) { padding-inline:6px }
+  .stage-toolbar-right svg { display:none }
+  .stage-head .b3-tabs button { padding-inline:8px }
+  .ticket-actions { order:-1 }
+  .finding-disclosure[open] .finding-title { order:5; min-width:100%; line-height:1.15 }
+  .finding-disclosure[open] .finding-row-top:after { margin-left:auto }
+  .finding-row-top { flex-wrap:wrap }
+  .finding-title { min-width:112px }
+  .finding-row-summary { padding:10px 8px }
+  .finding-row-item .finding-row-top .b3-pill:not(:first-child) { display:none }
+  .finding-row-item details[open] .finding-row-top .b3-pill:not(:first-child) { display:inline-flex }
+  .media-body { padding:8px }
+  #detail-crop { padding:8px }
+  #issue-zoom { max-height:90px }
+  .stage-caption { padding:0 }
+  .findings-verdict { font-size:13px }
+  .findings-body { gap:6px; padding:8px }
 }

@@ -497,12 +497,7 @@
     el.closeLauncherBtn.hidden = !hasAudit;
     el.rerunBtn.hidden = !hasAudit;
 
-    // Enforce ONE .b3-btn-brand primary CTA per view (always keeping 32px data-size="sm")
-    if (hasAudit && state.launcherOpen) {
-      el.rerunBtn.className = "b3-btn b3-btn-raised";
-    } else {
-      el.rerunBtn.className = "b3-btn b3-btn-brand";
-    }
+    el.rerunBtn.disabled = ["running", "queued"].includes(state.activeAudit?.status);
   }
 
   async function launchAudit(url, goal, includeVideo, stealth) {
@@ -553,7 +548,7 @@
     } finally {
       state.launching = false;
       el.launchBtn.disabled = false;
-      el.rerunBtn.disabled = false;
+      el.rerunBtn.disabled = ["running", "queued"].includes(state.activeAudit?.status);
       el.launchSpinner.hidden = true;
       el.launchPlayIcon.hidden = false;
       el.launchBtnText.textContent = state.health.demoMode ? "Run sample audit" : "Run visual QA";
@@ -700,14 +695,17 @@
 
     el.auditWorkspace.hidden = false;
 
-    if (a.status === "completed" && a.telemetry?.demo_mode && state.sampleViewed !== a.id) {
-      state.sampleViewed = a.id;
-      const mapped = a.findings?.find(f => f.source !== "static" &&
-        a.media?.mobile_screenshot?.page_state?.capture_bounds?.[f.rule_id]);
-      if (mapped) {
-        state.selectedIssue = mapped.rule_id;
-        state.activeMediaTab = "mobile";
+    if (a.status === "completed" && state.reviewed !== a.id) {
+      state.reviewed = a.id;
+      state.selectedIssue = null;
+      state.activeMediaTab = a.telemetry?.demo_mode && a.media?.mobile_screenshot?.url ? "mobile" : "desktop";
+      state.sevFilter = "All";
+      for (const tab of document.querySelectorAll("[data-sev-filter]")) {
+        tab.classList.toggle("active", tab.dataset.sevFilter === "All");
+        tab.setAttribute("aria-selected", String(tab.dataset.sevFilter === "All"));
       }
+      el.findingsList.scrollTop = 0;
+      state.located = null;
     }
     renderPageHeader();
     renderStepper();
@@ -829,7 +827,7 @@
     if (minors > 0) {
       return `No blockers · ${minors} minor warning${minors === 1 ? "" : "s"} across ${checksLabel}`;
     }
-    return `All ${checksLabel} passed · Ready for release`;
+    return total ? `All ${checksLabel} passed` : "No checks recorded";
   }
 
   function renderSummaryStrip() {
@@ -1141,9 +1139,9 @@
   }
 
   function issueBounds(issue) {
-    // Geometry must come from this exact screenshot and size. Source-only
-    // findings never get a position, even when a label looks similar.
-    if (!issue || issue.source === "static") return null;
+    // Only a capture with coordinates for the exact rule may be marked.
+    // In live runs a source check alone cannot locate a control in a render.
+    if (!issue || (issue.source === "static" && !state.activeAudit?.telemetry?.demo_mode)) return null;
     const view = state.activeMediaTab;
     const shot = state.activeAudit?.media?.[view + "_screenshot"];
     const bounds = shot?.page_state?.capture_bounds?.[issue.rule_id];
@@ -1157,20 +1155,82 @@
     return { x, y, width, height, image, shot, view };
   }
 
+  function issueSource(issue) {
+    const sample = state.activeAudit?.telemetry?.demo_mode;
+    return (sample ? "Sample · " : "") + (issue.source === "static" ? "DOM check" : "AI observation");
+  }
+
+  // A second view of the same pixels. No OCR or inference about the
+  // control's coordinates, no canvas readback or third-party image fetch.
+  function drawDetail(bounds) {
+    const {image, shot, x, y, width, height, view} = bounds;
+    const canvas = $("issue-zoom");
+    const w = Math.min(shot.width, Math.max(width + 64, height * 4, 208));
+    const h = Math.min(shot.height, Math.max(height + 42, w / 3));
+    const left = Math.min(shot.width - w, Math.max(0, x + width/2 - w/2));
+    const top = Math.min(shot.height - h, Math.max(0, y + height/2 - h/2));
+    const scale = Math.min(4, 1140 / w, 380 / h);
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(image, left, top, w, h, 0, 0, canvas.width, canvas.height);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "#0c3eff";
+    ctx.strokeRect((x-left)*scale-3, (y-top)*scale-3, width*scale+6, height*scale+6);
+    $("crop-label").textContent = `${view === "mobile" ? "Mobile" : "Desktop"} · ${width} × ${height} px · x ${x}, y ${y}`;
+    $("detail-crop").hidden = false;
+  }
+
+  async function copyTicket(issue) {
+    const audit = state.activeAudit;
+    const b = issueBounds(issue);
+    const evidence = b ? `${b.view} ${b.shot.width} × ${b.shot.height} px · x ${b.x}, y ${b.y} · ${b.width} × ${b.height} px` : "No marked location in this view";
+    const text = [
+      `## [${issue.severity}] ${issue.title}`,
+      audit.telemetry?.demo_mode ? "Simulated audit · illustrative evidence" : null,
+      "Page · " + audit.url,
+      audit.final_url && audit.final_url !== audit.url ? "Redirected to · " + audit.final_url : null,
+      "Check · " + issueSource(issue) + " · " + issue.rule_id + (issue.wcag ? " · WCAG " + issue.wcag : ""),
+      "Capture · " + evidence,
+      issue.detail,
+      issue.evidence ? "Evidence · " + issue.evidence : null,
+      issue.fix ? "Suggested fix · " + issue.fix : null,
+      "Recheck the same URL after the change and compare findings.",
+    ].filter(Boolean).join("\n\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast("Ticket copied");
+    } catch {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([text], {type:"text/plain"}));
+      link.download = "visual-qa-ticket.txt";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+      showToast("Clipboard unavailable. Ticket downloaded.");
+    }
+  }
+
   function syncIssueSelection() {
     const context = $("issue-context");
     const selected = state.selectedIssue;
-    const issue = state.activeAudit?.findings?.find(f => f.rule_id === selected);
+    const byRule = new Map((state.activeAudit?.findings || []).map(f => [f.rule_id, f]));
+    const issue = byRule.get(selected);
     for (const row of el.findingsList.querySelectorAll("details")) {
       row.open = row.dataset.rule === selected;
+      const finding = byRule.get(row.dataset.rule);
+      const category = row.querySelector(".finding-cat");
+      if (category && finding) category.textContent = issueBounds(finding) ? "On capture" : finding.category;
     }
     for (const pin of document.querySelectorAll(".issue-outline")) pin.remove();
-    $("locate-issue").hidden = !state.activeAudit?.findings?.some(issueBounds);
-    context.hidden = !issue || issue.source === "static";
+    const located = state.activeAudit?.findings?.filter(issueBounds) || [];
+    $("locate-issue").hidden = !located.length || (located.length === 1 && located[0].rule_id === selected);
+    $("detail-crop").hidden = true;
+    context.hidden = !issue;
     if (context.hidden) return;
 
     const bounds = issueBounds(issue);
-    context.textContent = issue.title + " · No location provided";
+    context.textContent = issueSource(issue) + " · No marked location";
     if (!bounds) return;
     const { x, y, width, height, image, shot, view } = bounds;
     const pin = document.createElement("span");
@@ -1181,6 +1241,7 @@
       width: width * 100 / shot.width + "%", height: height * 100 / shot.height + "%",
     });
     image.parentElement.appendChild(pin);
+    drawDetail(bounds);
     context.textContent = issue.title;
   }
 
@@ -1210,18 +1271,21 @@
       return true;
     });
 
-    // Keep the sample's annotated control and its explanation visible together.
-    // Live findings retain their severity order.
-    if (a?.telemetry?.demo_mode) {
-      const onCapture = f => f.source !== "static" &&
-        Boolean(a.media?.mobile_screenshot?.page_state?.capture_bounds?.[f.rule_id]);
-      filtered.sort((left, right) => Number(onCapture(right)) - Number(onCapture(left)));
-    }
+    // Prioritize release impact, then controls with an exact sample location.
+    const order = {Blocker:0, Major:1, Minor:2, Pass:3};
+    const mapped = f => Boolean(a.telemetry?.demo_mode && a.media?.mobile_screenshot?.page_state?.capture_bounds?.[f.rule_id]);
+    filtered.sort((l,r) => order[l.severity] - order[r.severity] || Number(mapped(r)) - Number(mapped(l)));
 
+    if (state.located && state.located === state.selectedIssue) {
+      const position = filtered.findIndex(f => f.rule_id === state.located);
+      if (position > 0) filtered.unshift(...filtered.splice(position, 1));
+    }
     el.findingsVisibleCount.textContent =
       filtered.length === all.length ? String(all.length) : `${filtered.length}/${all.length}`;
 
-    if (!filtered.some(f => f.rule_id === state.selectedIssue)) state.selectedIssue = null;
+    if (!filtered.some(f => f.rule_id === state.selectedIssue)) {
+      state.selectedIssue = a.status === "completed" ? filtered[0]?.rule_id : null;
+    }
     if (!filtered.length) {
       syncIssueSelection();
       el.findingsList.innerHTML = `<li class="finding-empty">No findings match the current filter.</li>`;
@@ -1231,8 +1295,7 @@
     el.findingsList.innerHTML = filtered
       .map((f) => {
         const recText = f.severity === "Pass" ? (f.detail || "Check passed.") : (f.fix || f.detail || "");
-        const hasLocation = ["desktop", "mobile"].some(view =>
-          state.activeAudit?.media?.[view + "_screenshot"]?.page_state?.capture_bounds?.[f.rule_id]);
+        const hasLocation = Boolean(issueBounds(f));
         const evidenceHtml = f.evidence
           ? `<div class="finding-evidence">${escapeHtml(f.evidence)}</div>`
           : "";
@@ -1241,7 +1304,7 @@
           f.regression_status === "new"
             ? `<span class="b3-pill" data-tone="error">New</span>`
             : f.regression_status === "persisted"
-            ? `<span class="b3-pill" data-tone="quiet">Persisted</span>`
+            ? `<span class="b3-pill" data-tone="quiet">${f.source === "ai" ? "Title match" : "Rule match"}</span>`
             : "";
 
         return `
@@ -1261,9 +1324,13 @@
                 ${evidenceHtml}
                 <div class="finding-tags">
                   <span class="b3-pill mono" data-tone="quiet">${escapeHtml(f.rule_id || f.source || "check")}</span>
-                  ${f.source === "static" ? '<span class="b3-label">Source check</span>' : ""}
+                  <span class="b3-label">${issueSource(f)}</span>
                   ${wcagPill}
                 </div>
+                ${a.status === "completed" && f.severity !== "Pass" ? `<div class="ticket-actions">
+                  <button type="button" class="b3-btn b3-btn-brand" data-ticket>Copy ticket</button>
+                  <button type="button" class="b3-btn b3-btn-raised" data-recheck>Recheck</button>
+                </div>` : ""}
               </div>
             </details>
           </li>
@@ -1487,6 +1554,7 @@
   // --------------------------------------------------------------------------
 
   function setSeverityFilter(sev) {
+    el.findingsList.scrollTop = 0;
     state.sevFilter = sev;
     document.querySelectorAll("[data-sev-filter]").forEach((b) => {
       const active = b.dataset.sevFilter === state.sevFilter;
@@ -1606,24 +1674,32 @@
       if (!mapped.length) return;
       const current = mapped.findIndex(issue => issue.rule_id === state.selectedIssue);
       state.selectedIssue = mapped[(current + 1) % mapped.length].rule_id;
+      state.located = state.selectedIssue;
       setSeverityFilter("All");
-      const selected = el.findingsList.querySelector("details[open]");
-      if (selected && matchMedia("(min-width:1121px)").matches) {
-        selected.scrollIntoView({ block: "nearest" });
-      }
+      // Keep the crop and selected ticket together, including on phones.
+      el.findingsList.scrollTop = 0;
     });
-    el.findingsList.addEventListener("click", event => {
+    el.findingsList.addEventListener("click", async event => {
+      const action = event.target.closest("button");
+      if (action) {
+        const audit = state.activeAudit;
+        const issue = audit?.findings?.find(f => f.rule_id === state.selectedIssue);
+        if (!issue || audit.status !== "completed" || state.launching) return;
+        if (action.hasAttribute("data-ticket")) return copyTicket(issue);
+        if (action.hasAttribute("data-recheck")) {
+          if (!state.health.demoMode && audit.telemetry?.demo_mode === false &&
+              !await B3UI.confirm({title:"Recheck this page?", description:"A new full audit uses credits and repeats the saved capture settings.", confirmLabel:"Run audit"})) return;
+          if (audit === state.activeAudit) el.rerunBtn.click();
+        }
+        return;
+      }
       const summary = event.target.closest("summary");
       if (!summary) return;
       event.preventDefault();
       const row = summary.parentElement;
       state.selectedIssue = row.open ? null : row.dataset.rule;
       syncIssueSelection();
-      if (document.querySelector(".issue-outline") && matchMedia("(max-width:1120px)").matches) {
-        $("media-stage").scrollIntoView({ block: "start" });
-      } else {
-        summary.scrollIntoView({ block: "nearest" });
-      }
+      row.scrollIntoView({ block: "nearest" });
     });
     el.desktopImg.addEventListener("load", syncIssueSelection);
     el.mobileImg.addEventListener("load", syncIssueSelection);
