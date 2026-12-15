@@ -1,42 +1,19 @@
-"""Async HTTP client for B3IQ platform endpoints (Vision, Render, Inference, Routines)."""
+"""What Visual QA calls on B3IQ (Vision, Render, Inference, Routines), through the `b3iq` SDK."""
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
 import re
 import time
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
-from typing import Any
+from typing import Any, Awaitable
 
-import httpx
+import b3iq
+from b3iq import AsyncB3IQ
 
 from app.config import Settings
 
-RETRYABLE_STATUSES = {429, 503}
-MAX_RETRY_AFTER_S = 6.0
-
-
-def _parse_retry_after(header_value: str | None) -> float | None:
-    if not header_value:
-        return None
-    raw = header_value.strip()
-    if not raw:
-        return None
-    try:
-        return max(0.0, min(float(raw), MAX_RETRY_AFTER_S))
-    except ValueError:
-        pass
-    try:
-        dt = parsedate_to_datetime(raw)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        delta = (dt - datetime.now(timezone.utc)).total_seconds()
-        return max(0.0, min(delta, MAX_RETRY_AFTER_S))
-    except (TypeError, ValueError):
-        return None
+MAX_RETRIES = 3
 
 
 def _format_transient_message(path: str, status: int, code: str, msg: str) -> str:
@@ -86,23 +63,6 @@ class B3IQAPIError(Exception):
         }
 
 
-def _extract_error_info(resp: httpx.Response) -> tuple[str, str]:
-    try:
-        data = resp.json()
-        if isinstance(data, dict):
-            err = data.get("error")
-            if isinstance(err, dict):
-                code = str(err.get("code") or err.get("type") or f"http_{resp.status_code}")
-                msg = str(err.get("message") or err.get("detail") or resp.text[:300])
-                return code, msg
-            code = str(data.get("code") or f"http_{resp.status_code}")
-            msg = str(data.get("detail") or data.get("message") or resp.text[:300])
-            return code, msg
-    except Exception:
-        pass
-    return f"http_{resp.status_code}", (resp.text or f"HTTP {resp.status_code}")[:300]
-
-
 def _extract_json_object(raw: str) -> dict[str, Any]:
     text = raw.strip()
     if text.startswith("```"):
@@ -125,108 +85,53 @@ def _extract_json_object(raw: str) -> dict[str, Any]:
 
 
 class B3IQClient:
-    """Real B3IQ API client using http://127.0.0.1:7700 grant auth in-sandbox or B3IQ_API_KEY locally."""
+    """What the audit pipeline needs from B3IQ, called through the `b3iq` SDK."""
 
-    def __init__(self, settings: Settings, http_client: httpx.AsyncClient | None = None) -> None:
+    def __init__(self, settings: Settings, *, sdk: AsyncB3IQ | None = None) -> None:
         self.settings = settings
-        self._owns_client = http_client is None
-        self._client = http_client or httpx.AsyncClient(
-            base_url=settings.b3iq_api_url,
-            timeout=httpx.Timeout(settings.http_timeout_s, connect=10.0),
-        )
+        # With no options the SDK finds its own way: inside the deployed service it calls the API with no key
+        # (the service's `uses:` grant in b3iq.yaml decides what it may call), and on a developer's machine it
+        # uses B3IQ_API_KEY.
+        self._b3iq = sdk or AsyncB3IQ(timeout=settings.http_timeout_s, max_retries=MAX_RETRIES)
 
     async def aclose(self) -> None:
-        if self._owns_client:
-            await self._client.aclose()
+        await self._b3iq.aclose()
 
-    def _headers(self, *, openai_compat: bool = False) -> dict[str, str]:
-        headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if self.settings.has_explicit_api_key:
-            headers["Authorization"] = f"Bearer {self.settings.b3iq_api_key.strip()}"
-        elif openai_compat:
-            # Inside a B3IQ sandbox, the sandbox grant authenticates the request;
-            # OpenAI wire format expects a placeholder Authorization header.
-            headers["Authorization"] = "Bearer in-sandbox"
-        return headers
-
-    async def _request(
-        self,
-        method: str,
-        path: str,
-        *,
-        stage: str,
-        json_body: dict[str, Any] | None = None,
-        params: dict[str, Any] | None = None,
-        openai_compat: bool = False,
-        timeout_s: float | None = None,
-    ) -> tuple[dict[str, Any], float]:
+    async def _call(self, stage: str, endpoint: str, request: Awaitable[Any]) -> tuple[Any, float]:
+        """Await one SDK call and time it, reporting a failure as the app's own `B3IQAPIError`."""
         t0 = time.perf_counter()
-        retry_delays = self.settings.retry_delays
-        max_attempts = 1 + len(retry_delays)
-        resp: httpx.Response | None = None
-
-        for attempt in range(max_attempts):
-            try:
-                resp = await self._client.request(
-                    method,
-                    path,
-                    json=json_body,
-                    params=params,
-                    headers=self._headers(openai_compat=openai_compat),
-                    timeout=timeout_s or self.settings.http_timeout_s,
-                )
-            except httpx.TimeoutException as exc:
-                raise B3IQAPIError(
-                    stage=stage,
-                    endpoint=path,
-                    code="upstream_timeout",
-                    message=f"B3IQ request timed out calling {method} {path}",
-                    detail=str(exc),
-                ) from exc
-            except httpx.HTTPError as exc:
-                raise B3IQAPIError(
-                    stage=stage,
-                    endpoint=path,
-                    code="connection_error",
-                    message=f"Could not reach B3IQ API at {self.settings.b3iq_api_url}{path}",
-                    detail=str(exc),
-                ) from exc
-
-            if resp.status_code in RETRYABLE_STATUSES and attempt < len(retry_delays):
-                base_delay = retry_delays[attempt]
-                if base_delay > 0:
-                    retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
-                    await asyncio.sleep(retry_after if retry_after is not None else base_delay)
-                continue
-
-            if resp.status_code >= 400:
-                code, msg = _extract_error_info(resp)
-                raise B3IQAPIError(
-                    stage=stage,
-                    endpoint=path,
-                    status_code=resp.status_code,
-                    code=code,
-                    message=_format_transient_message(path, resp.status_code, code, msg),
-                    detail=msg,
-                )
-            break
-
-        assert resp is not None
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-
         try:
-            payload = resp.json()
-        except ValueError as exc:
+            data = await request
+        except b3iq.B3IQTimeoutError as exc:
             raise B3IQAPIError(
                 stage=stage,
-                endpoint=path,
-                status_code=resp.status_code,
-                code="invalid_json",
-                message=f"B3IQ {path} returned non-JSON body",
-                detail=resp.text[:300],
+                endpoint=endpoint,
+                code="upstream_timeout",
+                message=f"B3IQ request timed out calling {endpoint}",
+                detail=exc.detail,
             ) from exc
-
-        return payload, elapsed_ms
+        except b3iq.B3IQConnectionError as exc:
+            raise B3IQAPIError(
+                stage=stage,
+                endpoint=endpoint,
+                code="connection_error",
+                message=f"Could not reach the B3IQ API calling {endpoint}",
+                detail=exc.detail,
+            ) from exc
+        except b3iq.B3IQError as exc:
+            # Without a status the API did not answer, and the SDK's own detail says why.
+            message = exc.detail
+            if exc.status:
+                message = _format_transient_message(endpoint, exc.status, exc.code, exc.detail)
+            raise B3IQAPIError(
+                stage=stage,
+                endpoint=endpoint,
+                status_code=exc.status,
+                code=exc.code,
+                message=message,
+                detail=exc.detail,
+            ) from exc
+        return data, round((time.perf_counter() - t0) * 1000.0, 1)
 
     async def scrape(self, url: str, *, stealth: bool = False) -> tuple[dict[str, Any], float]:
         body: dict[str, Any] = {
@@ -236,7 +141,7 @@ class B3IQClient:
         }
         if stealth:
             body["proxy"] = "auto"
-        return await self._request("POST", "/v1/vision/scrape", stage="scrape", json_body=body)
+        return await self._call("scrape", "/v1/vision/scrape", self._b3iq.vision.scrape(body))
 
     async def capture_screenshot(
         self,
@@ -261,7 +166,7 @@ class B3IQClient:
         }
         if style:
             body["style"] = style
-        return await self._request("POST", "/v1/render/screenshots", stage="render", json_body=body)
+        return await self._call("render", "/v1/render/screenshots", self._b3iq.render.create_screenshot(body))
 
     async def create_video(self, url: str) -> tuple[dict[str, Any], float]:
         # Render's goal planner may click or type into real controls. Keep the
@@ -289,19 +194,25 @@ class B3IQClient:
             "formats": ["mp4", "gif", "poster"],
             "output": {"width": 1280, "height": 720, "fps": 24},
         }
-        return await self._request("POST", "/v1/render/videos", stage="render", json_body=body)
+        # The pipeline follows the job itself with `get_video`, which the service's `render` grant allows for a
+        # video it made. The SDK's own wait reads the video's events, and those need `render:read`.
+        return await self._call("render", "/v1/render/videos", self._b3iq.render.create_video(body))
 
     async def get_video(self, video_id: str) -> tuple[dict[str, Any], float]:
-        return await self._request("GET", f"/v1/render/videos/{video_id}", stage="render")
+        return await self._call("render", f"/v1/render/videos/{video_id}", self._b3iq.render.get_video(video_id))
 
     async def run_nightly_routine(self, url: str) -> tuple[dict[str, Any], float]:
-        return await self._request(
-            "POST",
+        # One request that waits up to 60 s for the run. A run that failed is returned as it is.
+        return await self._call(
+            "routine",
             "/v1/routines/nightly-audit/runs",
-            stage="routine",
-            params={"wait": 60},
-            json_body={"input": {"url": url}},
-            timeout_s=75.0,
+            self._b3iq.routines.create_run(
+                "nightly-audit",
+                {"input": {"url": url}},
+                wait=60.0,
+                raise_on_failure=False,
+                timeout=75.0,
+            ),
         )
 
     async def synthesize_report(
@@ -416,25 +327,20 @@ class B3IQClient:
                 ],
             }
 
+        def ask(with_image: bool) -> Awaitable[tuple[dict[str, Any], float]]:
+            return self._call(
+                "triage",
+                "/v1/infer/chat/completions",
+                self._b3iq.infer.create_chat_completion(build_body(with_image)),
+            )
+
         use_vision = bool(desktop_screenshot_url and desktop_screenshot_url.startswith("http"))
         try:
-            raw_resp, elapsed_ms = await self._request(
-                "POST",
-                "/v1/infer/chat/completions",
-                stage="triage",
-                json_body=build_body(use_vision),
-                openai_compat=True,
-            )
+            raw_resp, elapsed_ms = await ask(use_vision)
         except B3IQAPIError as exc:
             # If the routed model is text-only or upstream cannot fetch signed Render URLs, retry cleanly text-only.
             if use_vision and exc.status_code in {400, 415, 422, 500, 502}:
-                raw_resp, elapsed_ms = await self._request(
-                    "POST",
-                    "/v1/infer/chat/completions",
-                    stage="triage",
-                    json_body=build_body(False),
-                    openai_compat=True,
-                )
+                raw_resp, elapsed_ms = await ask(False)
             else:
                 raise
 
@@ -464,7 +370,8 @@ class DemoB3IQClient(B3IQClient):
     """Explicit offline demo client active ONLY when DEMO_MODE=1."""
 
     def __init__(self, settings: Settings) -> None:
-        super().__init__(settings, http_client=None)
+        # The demo answers every call itself, so it builds no SDK client.
+        self.settings = settings
         self._video_polls: dict[str, int] = {}
 
     async def aclose(self) -> None:
