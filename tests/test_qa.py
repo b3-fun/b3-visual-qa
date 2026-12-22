@@ -761,9 +761,17 @@ def test_honest_upstream_error_reporting(
     assert len(partial["findings"]) > 0
 
 
+def test_audits_read_the_live_page_not_a_saved_copy(test_client: TestClient, mock_b3iq: _MockB3IQServer) -> None:
+    run = test_client.post("/api/audits", json={"url": "https://recheck.example.test", "include_video": False})
+    assert _wait_for_audit(test_client, run.json()["id"])["status"] == "completed"
+    scrapes = [r["body"] for r in mock_b3iq.state.requests if r["path"] == "/v1/vision/scrape"]
+    assert [body["max_age_ms"] for body in scrapes] == [0]
+
+
 def test_nightly_routine_endpoint(test_client: TestClient, mock_b3iq: _MockB3IQServer) -> None:
     spec = test_client.get("/api/routines/nightly-audit")
     assert spec.status_code == 200
+    assert "max_age_ms: 0" in spec.json()["definition"]
     assert "vision/scrape@1" in spec.json()["definition"]
     assert "render/screenshot@1" in spec.json()["definition"]
 
