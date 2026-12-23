@@ -49,7 +49,7 @@ Deploy your fork with [b3iq.yaml](./b3iq.yaml). The service uses B3IQ Managed Br
 
 One page per deployment. Each daily check uses credits for page analysis, two captures and AI review. Video and stealth mode stay off. Missed runs, active audits for that page and audits within the last five minutes cause the slot to be skipped. Restarts retain the schedule. Removing the key or switching demo mode clears it.
 
-The public service shares history and allows visitors to run manual audits or delete reports. Use public URLs without credentials or tokens. Restrict access before offering a paid deployment to untrusted users. The operator key protects schedule changes only.
+The app opens with a link you share: run `b3iq app link` for one. Everyone with it sees the same history and can run manual audits or delete reports. Audit public URLs without credentials or tokens. To let anyone in, set `access: public` in the manifest, which needs credit on your account. The operator key protects schedule changes only.
 
 ## API
 
