@@ -18,6 +18,8 @@ steps:
         - html
         - links
       only_main_content: false
+      # Audit the page as it is now, never a saved copy.
+      max_age_ms: 0
   - id: desktop_shot
     name: Capture desktop PNG screenshot
     uses: render/screenshot@1

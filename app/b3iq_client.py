@@ -143,6 +143,9 @@ class B3IQClient:
             "url": url,
             "formats": ["markdown", "html", "links"],
             "only_main_content": False,
+            # An audit grades the page as it is now. Vision otherwise answers from a copy up to two days old, so a
+            # recheck after a fix could report the old findings next to a new screenshot.
+            "max_age_ms": 0,
         }
         if stealth:
             body["proxy"] = "auto"
