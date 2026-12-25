@@ -63,6 +63,11 @@ class B3IQAPIError(Exception):
         }
 
 
+# Room for a summary, design notes and four findings. Real reviews with three findings used up to 712 tokens, and
+# the old limit of 900 cut one off mid-answer (B3-8376).
+MAX_REVIEW_TOKENS = 2000
+
+
 def _extract_json_object(raw: str) -> dict[str, Any]:
     text = raw.strip()
     if text.startswith("```"):
@@ -239,7 +244,7 @@ class B3IQClient:
                 "score_adjustment": {"type": "integer", "minimum": -15, "maximum": 10},
                 "ai_findings": {
                     "type": "array",
-                    "maxItems": 6,
+                    "maxItems": 4,
                     "items": {
                         "type": "object",
                         "additionalProperties": False,
@@ -314,7 +319,7 @@ class B3IQClient:
             return {
                 "model": self.settings.b3iq_model,
                 "temperature": 0.1,
-                "max_tokens": 900,
+                "max_tokens": MAX_REVIEW_TOKENS,
                 "chat_template_kwargs": {"enable_thinking": False},
                 "response_format": {
                     "type": "json_schema",
@@ -349,8 +354,19 @@ class B3IQClient:
 
         choices = raw_resp.get("choices") or []
         content = ""
+        finish_reason = None
         if choices and isinstance(choices[0], dict):
             content = str((choices[0].get("message") or {}).get("content") or "")
+            finish_reason = choices[0].get("finish_reason")
+        if finish_reason == "length":
+            # The answer stopped at the limit, so its JSON has no end. Say that, not that the model wrote bad JSON.
+            raise B3IQAPIError(
+                stage="triage",
+                endpoint="/v1/infer/chat/completions",
+                code="model_output_truncated",
+                message=f"The model's review was cut off at the {MAX_REVIEW_TOKENS}-token output limit",
+                detail=content[-240:],
+            )
         try:
             parsed = _extract_json_object(content)
         except Exception as exc:
