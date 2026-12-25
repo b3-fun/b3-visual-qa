@@ -74,6 +74,8 @@ class MockB3IQState:
         self.infer_http_error: tuple[int, dict[str, Any]] | None = None
         self.infer_vision_error: tuple[int, dict[str, Any]] | None = None
         self.infer_summary_override: str | None = None
+        # How many tokens the model's review needs. Asking for fewer cuts the answer off, as the real API does.
+        self.infer_review_tokens: int = 0
         self.video_poll_count: int = 0
         self.video_create_response: tuple[int, dict[str, Any]] | None = None
         self.video_poll_response: tuple[int, Any] | None = None
@@ -207,12 +209,23 @@ class _MockB3IQServer:
                             }
                         ],
                     }
+                    content = json.dumps(review)
+                    finish_reason = "stop"
+                    if body.get("max_tokens", 0) < state.infer_review_tokens:
+                        content = content[:200]
+                        finish_reason = "length"
                     self._send(
                         200,
                         {
                             "id": "chatcmpl_test_01",
                             "model": body.get("model", "b3os/default"),
-                            "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(review)}}],
+                            "choices": [
+                                {
+                                    "index": 0,
+                                    "message": {"role": "assistant", "content": content},
+                                    "finish_reason": finish_reason,
+                                }
+                            ],
                             "usage": {"prompt_tokens": 412, "completion_tokens": 118},
                         },
                     )
@@ -759,6 +772,24 @@ def test_honest_upstream_error_reporting(
     assert partial["telemetry"]["ai_triage_status"] == "failed"
     assert partial["telemetry"]["ai_triage_error"]["status_code"] == 503
     assert len(partial["findings"]) > 0
+
+
+def test_long_model_review_is_kept_and_a_cut_off_one_says_so(test_client: TestClient, mock_b3iq: _MockB3IQServer) -> None:
+    # A review longer than the old 900-token limit now arrives whole, with the model's own finding.
+    mock_b3iq.state.infer_review_tokens = 1300
+    run = test_client.post("/api/audits", json={"url": "https://long.example.test", "include_video": False})
+    whole = _wait_for_audit(test_client, run.json()["id"])
+    assert whole["telemetry"]["ai_triage_status"] == "succeeded"
+    assert any(f.get("source") == "ai" for f in whole["findings"])
+
+    # One that still doesn't fit is reported as cut off, not as bad JSON, and the rule-based findings stay.
+    mock_b3iq.state.infer_review_tokens = 100_000
+    run = test_client.post("/api/audits", json={"url": "https://longer.example.test", "include_video": False})
+    cut = _wait_for_audit(test_client, run.json()["id"])
+    assert cut["status"] == "completed"
+    assert cut["telemetry"]["ai_triage_error"]["code"] == "model_output_truncated"
+    assert "cut off" in cut["telemetry"]["ai_triage_error"]["message"]
+    assert len(cut["findings"]) > 0
 
 
 def test_nightly_routine_endpoint(test_client: TestClient, mock_b3iq: _MockB3IQServer) -> None:
